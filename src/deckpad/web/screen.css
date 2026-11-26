@@ -6,6 +6,8 @@
   touch-action: manipulation;
 }
 .screen-app button { cursor: none; }
+/* Touches arrive as mouse events in Game Mode: no cursor anywhere on the screen app. */
+.screen-app *, .screen-app *::before, .screen-app *::after { cursor: none !important; }
 
 .sbar { display: flex; align-items: center; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--line); flex: none; }
 .sbar .brand h1 { font-size: 20px; }
@@ -81,8 +83,51 @@
 .cempty code { display: block; margin-top: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font-size: 14px; color: var(--text-2); text-align: left; white-space: pre-wrap; }
 
 /* tab bar */
-.tabbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 24px 14px; border-top: 1px solid var(--line); flex: none; }
+.tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; padding: 10px 24px 14px; border-top: 1px solid var(--line); flex: none; }
 .tabbar button { height: 54px; border-radius: 12px; background: none; border: 1px solid transparent; font-size: 18px; color: var(--text-2); }
 .tabbar button[aria-selected=true] { background: var(--panel-2); border-color: var(--line-2); color: var(--text); }
 .tabbar button[aria-selected=true] b { box-shadow: inset 0 -3px 0 var(--accent); padding-bottom: 4px; }
 .tabbar button:active { transform: none; }
+
+/* keys: macro buttons that type into the host */
+.khead { display: flex; align-items: center; gap: 12px; flex: none; }
+.khead .grow { flex: 1; }
+.kprofiles { display: flex; gap: 8px; }
+.kprof { padding: 10px 22px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line-2); font-size: 18px; font-weight: 600; color: var(--text-2); }
+.kprof[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.kstate { font-size: 16px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
+.kstate::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
+.kstate[data-state=good]::before { background: var(--good); }
+.kstate[data-state=bad]::before { background: var(--bad); }
+.kgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 12px; }
+.kbtn {
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; text-align: left; min-width: 0;
+  padding: 12px 18px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line-2); border-left: 5px solid var(--line-2);
+  transition: background .15s, border-color .15s;
+}
+.kbtn b { font-size: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.kbtn span { font-size: 14px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.kbtn[data-tone=good] { border-left-color: var(--good); }
+.kbtn[data-tone=warn] { border-left-color: var(--warn); }
+.kbtn[data-tone=bad] { border-left-color: var(--bad); }
+.kbtn:active { transform: scale(.98); }
+.kbtn.armed { background: color-mix(in srgb, var(--bad) 25%, var(--panel)); border-color: var(--bad); }
+.kbtn.armed span { color: var(--text); }
+.kbtn[data-flash=busy] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
+.kbtn[data-flash=good] { background: color-mix(in srgb, var(--good) 25%, var(--panel)); border-color: var(--good); }
+.kbtn[data-flash=bad] { background: color-mix(in srgb, var(--bad) 25%, var(--panel)); border-color: var(--bad); }
+.kbtn[data-flash=bad] span { color: var(--text); }
+
+/* immersive: a pack page alone on the companion view fills the screen */
+.chrome-btn { display: none; }
+body[data-immersive=true][data-view=companion]:not(.chrome) .sbar,
+body[data-immersive=true][data-view=companion]:not(.chrome) .tabbar { display: none; }
+body[data-immersive=true][data-view=companion]:not(.chrome) .view[data-view=companion] { padding: 0; }
+body[data-immersive=true][data-view=companion]:not(.chrome) .companion iframe { border-radius: 0; background: #0d0c0b; }
+body[data-immersive=true] .chrome-btn {
+  display: flex; position: fixed; right: 8px; top: 8px; z-index: 10; width: 44px; height: 44px; padding: 8px;
+  border-radius: 12px; background: rgba(20, 22, 26, .72); border: 1px solid var(--line-2); opacity: .8;
+}
+body[data-immersive=true] .chrome-btn svg { width: 100%; height: 100%; fill: var(--text-2); }
+body[data-immersive=true] .chrome-btn svg .scr { fill: #14161a; }
+body[data-immersive=true].chrome .chrome-btn { top: 70px; }

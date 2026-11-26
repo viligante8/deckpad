@@ -3,8 +3,9 @@
 The Deck's USB-C port is a dwc3 dual-role controller. With the BIOS option
 "USB Dual Role Device" set to DRD, debugfs can flip it between host and device
 mode at runtime. In device mode a configfs gadget makes the Mac enumerate the Deck
-as a composite USB device: a real HID gamepad plus, optionally, a CDC-NCM network
-adapter (macOS lists it as the "DeckPad" network port; see deckpad.usbnet).
+as a composite USB device: a real HID gamepad, optionally a CDC-NCM network adapter
+(macOS lists it as the "DeckPad" network port; see deckpad.usbnet), and a HID keyboard
+for the macro buttons on the Deck's screen (see deckpad.keyboard).
 
 Everything here needs root.
 """
@@ -19,7 +20,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import gamepad
+from . import gamepad, keyboard
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ GADGET = Path("/sys/kernel/config/usb_gadget/deckpad")
 CONFIGFS = Path("/sys/kernel/config")
 DEBUGFS = Path("/sys/kernel/debug")
 HID_DEVICE = "/dev/hidg0"
+KBD_FUNCTION = "hid.kbd"  # linked last, so the gamepad and network keep their interface numbers
 
 # The USB network link. Fixed MACs (locally administered) keep the interface names stable
 # on both sides, so the Mac remembers its "DeckPad" network service.
@@ -77,10 +79,11 @@ def _remove_gadget() -> None:
         _write(g / "UDC", "")
     except OSError:
         pass
-    for link in (g / "configs/c.1").glob("*.usb*"):
-        link.unlink()
+    for link in (g / "configs/c.1").iterdir():
+        if link.is_symlink():
+            link.unlink()
     for d in ("configs/c.1/strings/0x409", "configs/c.1", "functions/hid.usb0", f"functions/{NET_FUNCTION}",
-              "strings/0x409", ""):
+              f"functions/{KBD_FUNCTION}", "strings/0x409", ""):
         try:
             (g / d).rmdir()
         except FileNotFoundError:
@@ -89,7 +92,9 @@ def _remove_gadget() -> None:
 
 def _descriptor_current() -> bool:
     try:
-        return (GADGET / "functions/hid.usb0/report_desc").read_bytes() == gamepad.DESCRIPTOR
+        return ((GADGET / "functions/hid.usb0/report_desc").read_bytes() == gamepad.DESCRIPTOR
+                and (GADGET / "functions" / KBD_FUNCTION / "report_desc").read_bytes() == keyboard.DESCRIPTOR
+                and (GADGET / "configs/c.1" / KBD_FUNCTION).exists())
     except OSError:
         return False
 
@@ -153,8 +158,31 @@ def gadget_up(net: bool = True) -> str:
         _write(nf / "host_addr", NET_HOST_ADDR)
         _write(nf / "ifname", NET_IFNAME_PATTERN)
         (g / "configs/c.1" / NET_FUNCTION).symlink_to(nf)
+    kf = g / "functions" / KBD_FUNCTION
+    kf.mkdir()
+    _write(kf / "protocol", "1")   # boot keyboard
+    _write(kf / "subclass", "1")
+    _write(kf / "report_length", str(keyboard.REPORT_LENGTH))
+    _write(kf / "report_desc", keyboard.DESCRIPTOR)
+    (g / "configs/c.1" / KBD_FUNCTION).symlink_to(kf)
     _write(g / "UDC", UDC)
-    return "gadget up" + (" (gamepad + network)" if net else " (gamepad)")
+    return "gadget up" + (" (gamepad + network + keyboard)" if net else " (gamepad + keyboard)")
+
+
+def keyboard_device() -> str | None:
+    """The /dev/hidgN node of the keyboard function (None without one)."""
+    try:
+        major, minor = (int(x) for x in (GADGET / "functions" / KBD_FUNCTION / "dev").read_text().split(":"))
+    except (OSError, ValueError):
+        return None
+    for node in sorted(Path("/dev").glob("hidg*")):
+        try:
+            st = node.stat()
+        except OSError:
+            continue
+        if os.major(st.st_rdev) == major and os.minor(st.st_rdev) == minor:
+            return str(node)
+    return None
 
 
 def net_ifname() -> str | None:
@@ -192,6 +220,7 @@ def gadget_status() -> dict:
         "descriptor_current": _descriptor_current(),
         "network": _has_net(),
         "hid_device": os.path.exists(HID_DEVICE),
+        "keyboard": keyboard_device(),
     }
 
 

@@ -86,6 +86,13 @@ def cmd_screen(args) -> None:
     # Game Mode (gamescope) hosts apps through Xwayland; Desktop Mode is a KDE Wayland session.
     if "GAMESCOPE_WAYLAND_DISPLAY" in env or env.get("XDG_CURRENT_DESKTOP", "") != "KDE":
         env.setdefault("QT_QPA_PLATFORM", "xcb")
+    # Pages a game pack opens (window.open) show in the app's browser view, online through the Mac's
+    # hub over the cable (deckhost's proxy, port 8769), so the Deck needs no network of its own. The
+    # cable link and this Deck bypass it.
+    proxy = env.get("DECKPAD_BROWSE_PROXY", "http://192.168.77.2:8769")
+    if proxy != "off":
+        flags = env.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+        env["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --proxy-server={proxy} --proxy-bypass-list=<local>;127.0.0.1;192.168.77.*".strip()
     url = f"http://127.0.0.1:{args.port}/screen.html"
     os.execvpe(qml, [qml, str(PKG / "shell" / "screen.qml"), "--", url], env)
 

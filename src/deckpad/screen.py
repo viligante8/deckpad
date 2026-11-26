@@ -4,6 +4,7 @@ The screen app (`deckpad screen`) renders `web/screen.html`, which has three vie
 
 - ``status``: is the host connected over USB, plus battery, temperatures and so on
 - ``inputs``: a live drawing of every control
+- ``keys``: macro buttons that type into the host through the USB keyboard (deckpad.macros)
 - ``companion``: content the host pushed: a web page (``url``), a grid of ``cards``,
   or plain ``text``, with an optional ``title``
 
@@ -11,16 +12,27 @@ The host pushes with ``POST /api/screen`` (JSON) or a ``{"t": "screen", ...}`` W
 command. Fields not given keep their value; ``"clear": true`` empties the companion view.
 Pushing companion content switches to the companion view unless ``"view"`` says otherwise
 or ``"focus": false`` (what a helper that refreshes every few seconds sends after its first push).
+
+``"buttons": {"R4": "price"}`` lends Deck buttons to the companion page: while it's pushed, those
+buttons don't reach the host as gamepad buttons; pressing one sends the page the action
+(``{"t": "action", ...}`` to the screen, which hands it to the page). A game pack uses this for a
+price-check button.
 """
 
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit
 
-VIEWS = ("status", "inputs", "companion")
+from .gamepad import BUTTON_ORDER
+
+VIEWS = ("status", "inputs", "keys", "companion")
 MAX_CARDS = 24
 MAX_TEXT = 4000
 MAX_SHORT = 200
+# STEAM and QAM belong to SteamOS; touches and stick touches aren't presses.
+LENDABLE = tuple(b for b in BUTTON_ORDER if b not in ("STEAM", "QAM") and not b.endswith("_TOUCH"))
+_ACTION = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 
 def initial() -> dict:
@@ -28,7 +40,7 @@ def initial() -> dict:
 
 
 def empty_companion() -> dict:
-    return {"title": None, "url": None, "cards": [], "text": None}
+    return {"title": None, "url": None, "cards": [], "text": None, "buttons": {}}
 
 
 def _short(v, field: str, limit: int = MAX_SHORT) -> str | None:
@@ -70,6 +82,21 @@ def _cards(v) -> list[dict]:
     return out
 
 
+def _buttons(v) -> dict[str, str]:
+    if v is None:
+        return {}
+    if not isinstance(v, dict) or len(v) > 8:
+        raise ValueError("buttons must be an object of at most 8 button: action pairs")
+    out = {}
+    for button, action in v.items():
+        if button not in LENDABLE:
+            raise ValueError(f"buttons: {button!r} isn't one of {', '.join(LENDABLE)}")
+        if not isinstance(action, str) or not _ACTION.match(action):
+            raise ValueError(f"buttons: action {action!r}: use 1-32 lowercase letters, digits, - or _")
+        out[button] = action
+    return out
+
+
 def apply(state: dict, cmd: dict) -> dict:
     """Return the new screen state after a push. Raises ValueError on bad input."""
     if not isinstance(cmd, dict):
@@ -88,6 +115,8 @@ def apply(state: dict, cmd: dict) -> dict:
     if "text" in cmd:
         companion["text"] = _short(cmd["text"], "text", MAX_TEXT)
         pushed = True
+    if "buttons" in cmd:
+        companion["buttons"] = _buttons(cmd["buttons"])
 
     view = state["view"]
     if "view" in cmd:

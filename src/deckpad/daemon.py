@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -14,7 +15,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from . import __version__, gamepad, report, screen, settings, system, usb, usbnet
+from . import __version__, gamepad, keyboard, macros, report, screen, settings, system, usb, usbnet
 from .controller import Controller
 from .inputs import SteamPad, Touchscreen
 from .server import make_handler
@@ -25,6 +26,10 @@ log = logging.getLogger(__name__)
 FRAME_CONTROLLER = 1  # binary frame: u8 kind, f64 deck time (ms since epoch), raw 64-byte report
 SOURCES = ("deck", "steam")
 MAX_RUMBLE_MS = 3000
+# Macros only go to the host while one of these is the Mac's front app, when the companion
+# reports it, so a tap can't type "/exit⏎" into a terminal. No report (no companion): allowed.
+GAME_APPS = ("Moonlight",)
+HOST_INFO_TTL = 15.0
 
 
 @dataclass
@@ -80,7 +85,16 @@ class Daemon:
         self._last_imu_cmd = 0.0
         self._rumble_stop: asyncio.TimerHandle | None = None
         self.screen = screen.initial()
+        self._lent_held: frozenset[str] = frozenset()
         self.started = time.time()
+        self.keys = keyboard.KeyboardWriter()
+        self.host_info: dict = {}  # from the companion: {"front_app": ...}, with "at" (monotonic)
+        try:
+            self.macros = macros.validate(self.settings["macros"]) if self.settings["macros"] else macros.defaults()
+        except ValueError as e:
+            log.warning("ignoring the saved macros: %s", e)
+            self.macros = macros.defaults()
+        self.macro_profile = self.settings["macro_profile"] or self.macros[0]["id"]
 
     # ---- inputs ---------------------------------------------------------------------------
 
@@ -95,8 +109,20 @@ class Daemon:
             # Steam switches the IMU off whenever nothing it runs uses gyro; switch it back on.
             self._last_imu_cmd = time.monotonic()
             self.controller.send_feature(report.imu_command(True))
+        lent = self.screen["companion"]["buttons"] if self.clients else None
+        if not lent and not (self.bridge_enabled and self.source == "deck"):
+            return
+        state = report.parse(raw)
+        pad = gamepad.from_deck(state)
+        if lent:
+            # Buttons lent to the companion page: tell it about presses, keep them from the host.
+            held = state.buttons & lent.keys()
+            for button in held - self._lent_held:
+                self._broadcast({"t": "action", "action": lent[button], "button": button})
+            self._lent_held = held
+            pad = dataclasses.replace(pad, buttons=pad.buttons - lent.keys())
         if self.bridge_enabled and self.source == "deck":
-            self._submit(gamepad.from_deck(report.parse(raw)))
+            self._submit(pad)
 
     def _on_touch(self, contacts: list[dict], ts: float) -> None:
         self.rates["touch"].tick()
@@ -152,6 +178,7 @@ class Daemon:
             "ble": self.ble_status(),
             "sources": list(SOURCES),
             "screen": self.screen,
+            "keys": self.keys_status(),
             "started": self.started,
         }
 
@@ -184,6 +211,8 @@ class Daemon:
             self._rumble(int(cmd.get("left", 0)), int(cmd.get("right", 0)), int(cmd.get("ms", 200)))
         elif kind == "ble":
             self.ble_command(cmd)
+        elif kind == "keys":
+            self.keys_command(cmd, reply=ws)
         elif kind == "usb":
             if not self.root:
                 raise ValueError("the daemon isn't running as root, so it can't switch the USB port")
@@ -207,8 +236,20 @@ class Daemon:
         self._broadcast({"t": "state", "state": self._state()})
 
     def push_screen(self, cmd: dict) -> dict:
-        """Update what the Deck's screen shows (see deckpad.screen). Raises ValueError."""
-        cmd = {k: v for k, v in cmd.items() if k != "t"}
+        """Update what the Deck's screen shows (see deckpad.screen). Raises ValueError.
+
+        ``host`` ({"front_app": ...}) is what the companion knows about the Mac; it isn't shown,
+        it guards the macro buttons.
+        """
+        if not isinstance(cmd, dict):
+            raise ValueError("expected a JSON object")
+        if isinstance(cmd.get("host"), dict):
+            front = cmd["host"].get("front_app")
+            self.host_info = {"front_app": str(front)[:100] if front else None, "at": time.monotonic()}
+            self._keys_changed()
+        cmd = {k: v for k, v in cmd.items() if k not in ("t", "host")}
+        if not cmd:
+            return self.screen
         self.screen = screen.apply(self.screen, cmd)
         self._broadcast({"t": "screen", "screen": self.screen})
         return self.screen
@@ -228,6 +269,7 @@ class Daemon:
         finally:
             self.gadget_busy = False
             self.hid.close()  # reopen /dev/hidg0, which a rebuilt gadget replaces
+            self.keys.path = usb.keyboard_device()
             self._broadcast({"t": "usb", "usb": usb.gadget_status(), "busy": False})
 
     def _rumble(self, left: int, right: int, ms: int) -> None:
@@ -239,6 +281,67 @@ class Daemon:
             ms = max(10, min(MAX_RUMBLE_MS, ms))
             self._rumble_stop = asyncio.get_running_loop().call_later(
                 ms / 1000, lambda: self.controller.send_feature(report.rumble_command(0, 0)))
+
+    # ---- keyboard macros --------------------------------------------------------------------
+
+    def _front_app(self) -> str | None:
+        if self.host_info and time.monotonic() - self.host_info["at"] < HOST_INFO_TTL:
+            return self.host_info["front_app"]
+        return None
+
+    def keys_status(self) -> dict:
+        return {**self.keys.status(), "profiles": self.macros, "profile": self.macro_profile,
+                "front_app": self._front_app(), "game_apps": list(GAME_APPS)}
+
+    def _keys_changed(self) -> None:
+        self._broadcast({"t": "keys", "keys": self.keys_status()})
+
+    def keys_command(self, cmd: dict, reply: WebSocket | None = None) -> dict:
+        """Type a macro: {"profile": id, "macro": id} or {"keys": "<macro text>"}; {"force": true}
+        skips the front-app check; {"select": profile id} switches profiles. Raises ValueError."""
+        if "select" in cmd:
+            if cmd["select"] not in {p["id"] for p in self.macros}:
+                raise ValueError(f"no profile {cmd['select']!r}")
+            self.macro_profile = cmd["select"]
+            self.settings.update(macro_profile=self.macro_profile)
+            self._keys_changed()
+            return self.keys_status()
+        if "keys" in cmd:
+            name, source = "keys", cmd["keys"]
+        else:
+            m = macros.find(self.macros, str(cmd.get("profile", self.macro_profile)), str(cmd.get("macro")))
+            name, source = f"{cmd.get('profile', self.macro_profile)}/{m['id']}", m["keys"]
+        steps = keyboard.compile_macro(source)
+        front = self._front_app()
+        if front and front not in GAME_APPS and not cmd.get("force"):
+            raise ValueError(f"{front} is in front on the Mac, not Moonlight: not typing")
+        self.keys.path = usb.keyboard_device()
+
+        def done(name: str, error: str | None) -> None:
+            msg = {"t": "keys_done", "name": name, "error": error}
+            if reply is not None:
+                reply.send(json.dumps(msg))
+            self._keys_changed()
+
+        self.keys.submit(name, steps, done)
+        log.info("typing macro %s", name)
+        self._keys_changed()
+        return {"queued": name}
+
+    def macros_command(self, cmd: dict) -> dict:
+        """POST /api/macros: {"profiles": [...]} replaces the buttons, {"reset": true} restores them."""
+        if not isinstance(cmd, dict):
+            raise ValueError("expected a JSON object")
+        if cmd.get("reset"):
+            self.macros = macros.defaults()
+            self.settings.update(macros=None)
+        else:
+            self.macros = macros.validate(cmd.get("profiles"))
+            self.settings.update(macros=cmd["profiles"])
+        if self.macro_profile not in {p["id"] for p in self.macros}:
+            self.macro_profile = self.macros[0]["id"]
+        self._keys_changed()
+        return self.keys_status()
 
     # ---- Bluetooth LE -----------------------------------------------------------------------
 
@@ -367,7 +470,10 @@ class Daemon:
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
                 log.warning("USB gadget not up: %s", e)
 
-        handler = make_handler(self.handle_client, self.info, {"/api/screen": self.push_screen, "/api/ble": self.ble_command})
+        self.keys.path = usb.keyboard_device()
+        posts = {"/api/screen": self.push_screen, "/api/ble": self.ble_command,
+                 "/api/keys": self.keys_command, "/api/macros": self.macros_command}
+        handler = make_handler(self.handle_client, self.info, posts)
         servers = [await asyncio.start_server(handler, self.opts.host, self.opts.port)]
         log.info("DeckPad %s on http://%s:%d", __version__, self.opts.host, self.opts.port)
         if self.net:
@@ -375,7 +481,8 @@ class Daemon:
             servers.append(await asyncio.start_server(handler, sock=_freebind_socket(usbnet.ADDRESS, self.opts.port)))
             log.info("and on http://%s:%d over the USB cable", usbnet.ADDRESS, self.opts.port)
 
-        coros = [self.controller.run(), self.touch.run(), self.steampad.run(), self._stats_loop(), self._hid_retry_loop()]
+        coros = [self.controller.run(), self.touch.run(), self.steampad.run(), self._stats_loop(), self._hid_retry_loop(),
+                 self.keys.run()]
         if self.net:
             coros.append(self.net.run())
         tasks = [asyncio.create_task(c) for c in coros]

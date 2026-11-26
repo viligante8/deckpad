@@ -245,7 +245,8 @@ def run(urls=DEFAULT_URLS, interval: float = 2.0, once: bool = False, focus: boo
                 continue
             log.info("pushing Mac stats to %s", base)
         sample = collector.sample()
-        payload = {"title": "Mac", "cards": cards(sample), "text": None, "url": None}
+        payload = {"title": "Mac", "cards": cards(sample), "text": None, "url": None,
+                   "host": {"front_app": sample.get("front_app")}}  # guards the macro buttons
         if not (first and focus):
             payload["focus"] = False  # don't keep yanking the Deck back to this view
         try:

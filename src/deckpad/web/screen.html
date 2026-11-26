@@ -46,14 +46,28 @@
       <p class="s-pressed mono" id="s-pressed">–</p>
     </section>
 
+    <section class="view" data-view="keys">
+      <div class="khead">
+        <div class="kprofiles" id="k-profiles"></div>
+        <span class="grow"></span>
+        <span class="kstate" id="k-state" data-state="warn">–</span>
+      </div>
+      <div class="kgrid" id="k-grid"></div>
+    </section>
+
     <section class="view" data-view="companion">
       <div class="companion" id="companion"></div>
     </section>
   </main>
 
+  <button class="chrome-btn" id="s-chrome" aria-label="DeckPad">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="9" width="28" height="14" rx="6"/><rect class="scr" x="11" y="12" width="10" height="8" rx="1"/></svg>
+  </button>
+
   <nav class="tabbar" role="tablist">
     <button role="tab" data-view="status"><b>Status</b></button>
     <button role="tab" data-view="inputs"><b>Inputs</b></button>
+    <button role="tab" data-view="keys"><b>Keys</b></button>
     <button role="tab" data-view="companion"><b>Companion</b></button>
   </nav>
 </body>

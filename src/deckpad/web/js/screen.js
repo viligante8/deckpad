@@ -39,11 +39,13 @@ let devices = null;
 let touchInfo = null;
 let pressureMax = 2000;
 let current = null;
+let keys = null;
 
 // ---- views ----------------------------------------------------------------------------------
 
 function show(name) {
   current = name;
+  document.body.dataset.view = name;
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.dataset.view === name);
   for (const t of document.querySelectorAll('.tabbar [role=tab]')) t.setAttribute('aria-selected', String(t.dataset.view === name));
 }
@@ -65,18 +67,29 @@ link.on('hello', (msg) => {
   ble = msg.ble;
   devices = msg.devices;
   touchInfo = msg.devices.touch;
+  keys = msg.keys;
   renderCompanion(msg.screen.companion);
   show(msg.screen.view);
   renderStatus();
+  renderKeys();
 });
+link.on('keys', (msg) => { keys = msg.keys; renderKeysState(); if (!sameProfiles()) renderKeys(); });
+link.on('keys_done', (msg) => flash(msg.name, msg.error ? 'bad' : 'good', msg.error));
+link.on('error', (msg) => { if (pendingKey) { flash(pendingKey, 'bad', msg.error); pendingKey = null; } });
 link.on('state', (msg) => { state = msg.state; renderStatus(); });
 link.on('devices', (msg) => { devices = msg.devices; touchInfo = msg.devices.touch; });
-link.on('sys', (msg) => { sys = msg; usb = msg.usb; net = msg.net; ble = msg.ble; renderStatus(); });
+link.on('sys', (msg) => { sys = msg; usb = msg.usb; net = msg.net; ble = msg.ble; renderStatus(); renderKeysState(); });
 link.on('ble', (msg) => { ble = msg.ble; renderStatus(); });
-link.on('usb', (msg) => { usb = msg.usb; usbBusy = msg.busy; renderStatus(); });
+link.on('usb', (msg) => { usb = msg.usb; usbBusy = msg.busy; renderStatus(); renderKeysState(); });
 link.on('screen', (msg) => {
   renderCompanion(msg.screen.companion);
   if (msg.screen.view !== current) show(msg.screen.view);
+});
+// A lent Deck button was pressed (see deckpad.screen): hand the action to the companion page.
+link.on('action', (msg) => {
+  const frame = $('#companion iframe');
+  if (!frame || !shownUrl) return;
+  frame.contentWindow.postMessage({ deckpad: 'button', action: msg.action, button: msg.button }, new URL(shownUrl).origin);
 });
 link.on('frame', (f) => {
   if (f.kind !== FRAME_CONTROLLER || !layout) return;
@@ -183,6 +196,82 @@ function netTile() {
   return stile('USB link', net.address ?? '–', host);
 }
 
+// ---- keys -----------------------------------------------------------------------------------
+
+// Macro buttons: each tap types a macro into the host through DeckPad's USB keyboard.
+// Buttons marked "confirm" arm on the first tap and fire on a second one within 2.5 s.
+let renderedProfiles = null;
+let pendingKey = null;
+let armed = null;
+const sameProfiles = () => renderedProfiles === JSON.stringify([keys?.profiles, keys?.profile]);
+
+function keysState() {
+  if (!keys) return ['warn', '–'];
+  if (!usb?.gadget) return ['bad', 'USB gamepad is off: no keyboard'];
+  if (!usb.keyboard) return ['bad', 'No USB keyboard yet: the gadget predates it (restart DeckPad)'];
+  if (usb.state !== 'configured') return ['bad', 'Needs the USB cable (Bluetooth: not yet)'];
+  if (keys.front_app && !keys.game_apps.includes(keys.front_app)) return ['warn', `${keys.front_app} is in front on the Mac`];
+  if (keys.busy) return ['warn', 'Typing…'];
+  if (keys.last_error) return ['bad', keys.last_error];
+  return ['good', keys.front_app ? `Typing into ${keys.front_app}` : 'Keyboard ready'];
+}
+
+function renderKeysState() {
+  const [tone, text] = keysState();
+  const el = $('#k-state');
+  el.dataset.state = tone;
+  el.textContent = text;
+}
+
+function renderKeys() {
+  if (!keys) return;
+  renderedProfiles = JSON.stringify([keys.profiles, keys.profile]);
+  const profile = keys.profiles.find((p) => p.id === keys.profile) ?? keys.profiles[0];
+  $('#k-profiles').innerHTML = keys.profiles.map((p) =>
+    `<button class="kprof" data-profile="${esc(p.id)}" aria-pressed="${p.id === profile.id}">${esc(p.name)}</button>`).join('');
+  for (const b of document.querySelectorAll('#k-profiles .kprof')) {
+    onTap(b, () => link.send({ t: 'keys', select: b.dataset.profile }));
+  }
+  $('#k-grid').innerHTML = profile.macros.map((m) =>
+    `<button class="kbtn" data-macro="${esc(m.id)}"${m.tone ? ` data-tone="${m.tone}"` : ''}>
+      <b>${esc(m.label)}</b><span>${esc(m.sub ?? m.chat ?? '')}</span></button>`).join('');
+  for (const b of document.querySelectorAll('#k-grid .kbtn')) {
+    const m = profile.macros.find((x) => x.id === b.dataset.macro);
+    onTap(b, () => fire(profile.id, m, b));
+  }
+  renderKeysState();
+}
+
+function fire(profile, m, b) {
+  if (m.confirm && armed !== b) {
+    armed?.classList.remove('armed');
+    armed = b;
+    b.classList.add('armed');
+    b.querySelector('span').textContent = 'tap again to send';
+    setTimeout(() => { if (armed === b) { armed = null; b.classList.remove('armed'); b.querySelector('span').textContent = m.sub ?? m.chat ?? ''; } }, 2500);
+    return;
+  }
+  if (armed === b) { armed = null; b.classList.remove('armed'); b.querySelector('span').textContent = m.sub ?? m.chat ?? ''; }
+  pendingKey = `${profile}/${m.id}`;
+  b.dataset.flash = 'busy';
+  link.send({ t: 'keys', profile, macro: m.id });
+}
+
+function flash(name, tone, error) {
+  if (name === pendingKey) pendingKey = null;
+  const id = name.split('/').pop();
+  const b = document.querySelector(`#k-grid .kbtn[data-macro="${CSS.escape(id)}"]`);
+  if (!b) return;
+  b.dataset.flash = tone;
+  if (error) {
+    const sp = b.querySelector('span');
+    const before = sp.textContent;
+    sp.textContent = error;
+    setTimeout(() => { sp.textContent = before; }, 2500);
+  }
+  setTimeout(() => { if (b.dataset.flash === tone) delete b.dataset.flash; }, error ? 2500 : 600);
+}
+
 // ---- companion ------------------------------------------------------------------------------
 
 const EMPTY = `<div class="cempty"><b>Nothing from the host yet</b>
@@ -197,6 +286,11 @@ function renderCompanion(c) {
   const root = $('#companion');
   const top = root.querySelector('.ctop') ?? root.appendChild(Object.assign(document.createElement('div'), { className: 'ctop' }));
   const empty = !c.title && !c.url && !c.cards.length && !c.text;
+  // A page on its own (a game pack from the Mac's deckhost) gets the whole screen; the corner
+  // button brings DeckPad's header and tabs back.
+  const immersive = !!c.url && !c.title && !c.cards.length && !c.text;
+  if (document.body.dataset.immersive !== String(immersive)) document.body.classList.remove('chrome');
+  document.body.dataset.immersive = String(immersive);
   top.classList.toggle('empty', empty);
   const parts = [];
   if (empty) parts.push(EMPTY);
@@ -212,13 +306,17 @@ function renderCompanion(c) {
     root.querySelector('iframe')?.remove();
     if (c.url) {
       const frame = document.createElement('iframe');
-      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+      // allow-popups: a pack's window.open(url) reaches the screen app, which shows it in its browser view.
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups');
       frame.src = c.url;
       root.append(frame);
     }
     shownUrl = c.url ?? null;
   }
 }
+
+onTap($('#s-chrome'), () => document.body.classList.toggle('chrome'));
+for (const t of document.querySelectorAll('.tabbar [role=tab]')) onTap(t, () => document.body.classList.remove('chrome'));
 
 // ---- render loop ----------------------------------------------------------------------------
 

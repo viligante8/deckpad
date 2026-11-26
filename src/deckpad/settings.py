@@ -1,4 +1,5 @@
-"""Settings the daemon keeps across restarts: the Bluetooth mode and the paired Bluetooth hosts.
+"""Settings the daemon keeps across restarts: the Bluetooth mode, the paired Bluetooth hosts,
+and the macro buttons (custom profiles, None for the defaults, and the profile shown).
 
 Root (the installed daemon) keeps them in /var/lib/deckpad, which survives SteamOS updates;
 a development daemon run as the deck user keeps its own in ~/.local/state/deckpad.
@@ -15,7 +16,7 @@ log = logging.getLogger(__name__)
 
 SYSTEM_DIR = Path("/var/lib/deckpad")
 BLE_MODES = ("off", "auto", "on")
-DEFAULTS = {"ble": "off", "ble_hosts": []}
+DEFAULTS = {"ble": "off", "ble_hosts": [], "macros": None, "macro_profile": None}
 
 
 def default_path() -> Path:

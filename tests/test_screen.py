@@ -48,6 +48,20 @@ class ScreenTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             screen.apply(self.s, ["not", "a", "dict"])
 
+    def test_lent_buttons(self):
+        s = screen.apply(self.s, {"url": "http://192.168.77.2:8766/packs/poe/", "buttons": {"R4": "price"}})
+        self.assertEqual(s["companion"]["buttons"], {"R4": "price"})
+        s = screen.apply(s, {"title": "x"})
+        self.assertEqual(s["companion"]["buttons"], {"R4": "price"}, "kept when not given")
+        self.assertEqual(screen.apply(s, {"buttons": None})["companion"]["buttons"], {})
+        self.assertEqual(screen.apply(s, {"clear": True})["companion"]["buttons"], {})
+        only = screen.apply(self.s, {"buttons": {"L4": "a"}})
+        self.assertEqual(only["view"], self.s["view"], "lending buttons alone doesn't switch views")
+        for bad in ({"STEAM": "x"}, {"QAM": "x"}, {"LPAD_TOUCH": "x"}, {"R4": "Price!"}, {"R4": 1}, ["R4"],
+                    {b: "x" for b in screen.LENDABLE[:9]}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                screen.apply(self.s, {"buttons": bad})
+
 
 if __name__ == "__main__":
     unittest.main()

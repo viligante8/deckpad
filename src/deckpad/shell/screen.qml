@@ -38,6 +38,93 @@ Window {
         }
         // A crashed renderer would otherwise leave a blank screen.
         onRenderProcessTerminated: retry.start()
+        // A page (a game pack's link: a wiki, the trade site) opens in the browser view below.
+        onNewWindowRequested: (request) => {
+            request.openIn(browser)
+            browserPane.visible = true
+        }
+    }
+
+    // The browser view: pages a game pack opens, online through the Mac (deckhost's proxy over the
+    // cable, see `deckpad screen`). Touches arrive as mouse events in Game Mode, so a script makes
+    // finger drags scroll instead of selecting text.
+    Rectangle {
+        id: browserPane
+        anchors.fill: parent
+        visible: false
+        color: "#101114"
+        onVisibleChanged: if (!visible) browser.url = "about:blank"
+
+        Rectangle {
+            id: bar
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            height: 64
+            color: "#1b1c20"
+            Row {
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 10 }
+                spacing: 10
+                BarButton { label: "✕  Close"; onTapped: browserPane.visible = false }
+                BarButton { label: "‹  Back"; active: browser.canGoBack; onTapped: browser.goBack() }
+                BarButton { label: "↻"; onTapped: browser.reload() }
+            }
+            Text {
+                anchors { verticalCenter: parent.verticalCenter; left: parent.left; right: parent.right; leftMargin: 420; rightMargin: 20 }
+                text: browser.loading ? "Loading…  " + browser.url : browser.title
+                color: "#c9c9c9"; font.pixelSize: 19; elide: Text.ElideRight
+            }
+        }
+        WebEngineView {
+            id: browser
+            anchors { left: parent.left; right: parent.right; top: bar.bottom; bottom: parent.bottom }
+            backgroundColor: "#ffffff"
+            settings.focusOnNavigationEnabled: false
+            onContextMenuRequested: (request) => { request.accepted = true }
+            onNewWindowRequested: (request) => request.openIn(browser)
+            Component.onCompleted: {
+                const s = WebEngine.script()
+                s.name = "deckpad-drag-scroll"
+                s.injectionPoint = WebEngineScript.DocumentReady
+                s.worldId = WebEngineScript.MainWorld
+                s.runsOnSubFrames = true
+                s.sourceCode = dragScroll
+                browser.userScripts.insert(s)
+            }
+        }
+    }
+
+    readonly property string dragScroll: "(() => {
+        const st = document.createElement('style');
+        st.textContent = '*, *::before, *::after { cursor: none !important; }';
+        (document.head || document.documentElement).append(st);
+        let d = null;
+        const scroller = (el) => {
+            for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+                const s = getComputedStyle(n);
+                if (/(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1) return n;
+            }
+            return document.scrollingElement;
+        };
+        addEventListener('mousedown', (e) => { if (e.button === 0 && !e.target.closest('input,textarea,select')) d = { el: scroller(e.target), x: e.clientX, y: e.clientY, top: 0, left: 0, moved: false }; if (d) { d.top = d.el.scrollTop; d.left = d.el.scrollLeft; } }, true);
+        addEventListener('mousemove', (e) => {
+            if (!d || !(e.buttons & 1)) return;
+            const dx = e.clientX - d.x, dy = e.clientY - d.y;
+            if (!d.moved && Math.hypot(dx, dy) < 8) return;
+            d.moved = true; e.preventDefault(); getSelection()?.removeAllRanges();
+            d.el.scrollTop = d.top - dy; d.el.scrollLeft = d.left - dx;
+        }, true);
+        addEventListener('click', (e) => { if (d && d.moved) { e.preventDefault(); e.stopPropagation(); } d = null; }, true);
+        addEventListener('dragstart', (e) => { if (d) e.preventDefault(); }, true);
+    })();"
+
+    component BarButton: Rectangle {
+        property string label
+        property bool active: true
+        signal tapped()
+        width: Math.max(96, txt.implicitWidth + 36); height: 48; radius: 10
+        color: area.pressed ? "#3a3b42" : "#2a2b31"
+        opacity: active ? 1 : 0.35
+        Text { id: txt; anchors.centerIn: parent; text: parent.label; color: "#efefef"; font.pixelSize: 20; font.weight: Font.DemiBold }
+        MouseArea { id: area; anchors.fill: parent; enabled: parent.active; onClicked: parent.tapped() }
     }
 
     Rectangle {

@@ -1,6 +1,7 @@
 // Render a URL in an offscreen WKWebView, report JS errors, save a PNG snapshot.
 //   swiftc -O -o /tmp/snapshot tools/snapshot.swift
-//   /tmp/snapshot 'http://localhost:8765/#raf' /tmp/page.png [width] [height] [wait-seconds]
+//   /tmp/snapshot 'http://localhost:8765/#raf' /tmp/page.png [width] [height] [wait-seconds] [js-expression]
+// With a JS expression, its value (JSON) is printed too: what a test page leaves in a global, say.
 // '#raf' swaps requestAnimationFrame for setTimeout, because WebKit pauses rAF offscreen.
 import AppKit
 import WebKit
@@ -11,6 +12,7 @@ let out = args[2]
 let width = args.count > 3 ? Double(args[3])! : 1440
 let height = args.count > 4 ? Double(args[4])! : 1800
 let wait = args.count > 5 ? Double(args[5])! : 4
+let expr = args.count > 6 ? args[6] : "null"
 
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
@@ -32,7 +34,7 @@ web.load(URLRequest(url: url))
 
 var done = false
 DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
-    web.evaluateJavaScript("JSON.stringify({errs: window.__errs, h: document.documentElement.scrollHeight, secure: window.isSecureContext})") { res, err in
+    web.evaluateJavaScript("JSON.stringify({errs: window.__errs, h: document.documentElement.scrollHeight, secure: window.isSecureContext, eval: (" + expr + ")})") { res, err in
         print("page:", res ?? "nil", err?.localizedDescription ?? "")
         let sc = WKSnapshotConfiguration()
         web.takeSnapshot(with: sc) { img, err in
