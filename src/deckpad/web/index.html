@@ -17,18 +17,22 @@
     <div class="pills">
       <span class="pill" id="pill-link" data-state="warn"><i></i><b>Deck</b><span>connecting…</span></span>
       <span class="pill" id="pill-usb" data-state="bad"><i></i><b>USB</b><span>–</span></span>
+      <span class="pill" id="pill-sys" data-state="none"><i></i><b>Battery</b><span>–</span></span>
       <span class="pill inputs" id="pill-inputs"></span>
     </div>
     <button id="rec" class="rec" title="Record raw reports, touches and Steam pad events to a JSON file">● Record</button>
   </header>
 
   <main class="grid">
-    <section class="panel span-8" id="p-controller">
+    <section class="panel a-ctrl" id="p-controller">
       <header>
         <h2>Controller <small>raw, before Steam Input</small></h2>
-        <label class="tool">Touchscreen rotation
-          <select id="touch-rot"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
-        </label>
+        <div class="tools">
+          <span class="legend-line inline"><span class="sw on"></span>pressed <span class="sw touch"></span>touched</span>
+          <label class="tool">Touch rotation
+            <select id="touch-rot"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+          </label>
+        </div>
       </header>
       <div id="deck" class="deck-wrap"></div>
       <dl class="readouts">
@@ -40,57 +44,42 @@
         <div><dt>Right pad</dt><dd id="ro-rp">–</dd></div>
         <div class="wide"><dt>Pressed</dt><dd id="ro-btn">–</dd></div>
       </dl>
-      <p class="legend-line"><span class="sw on"></span>pressed <span class="sw touch"></span>touched (capacitive sticks, trackpads)</p>
     </section>
 
-    <section class="panel span-4" id="p-motion">
+    <section class="panel a-motion" id="p-motion">
       <header>
         <h2>Motion</h2>
         <div class="tools">
           <label class="switch"><input type="checkbox" id="imu" checked><span>IMU</span></label>
+          <label class="switch" title="If the model turns the wrong way"><input type="checkbox" id="rot-invert"><span>Invert</span></label>
           <button id="recenter">Recenter</button>
         </div>
       </header>
-      <div class="orient">
-        <div class="slab" id="slab">
-          <div class="face front"><span class="scr"></span><i class="ls"></i><i class="rs"></i><i class="lp"></i><i class="rp"></i></div>
-          <div class="face back"><span>L4 · L5</span><span>R5 · R4</span></div>
+      <div class="motion-body">
+        <div class="orient">
+          <div class="slab" id="slab">
+            <div class="face front"><span class="scr"></span><i class="ls"></i><i class="rs"></i><i class="lp"></i><i class="rp"></i></div>
+            <div class="face back"><span>L4 · L5</span><span>R5 · R4</span></div>
+          </div>
+          <div class="imu-off" id="imu-off">IMU off. Waiting for orientation data…</div>
         </div>
-        <div class="imu-off" id="imu-off">IMU off. Waiting for orientation data…</div>
-      </div>
-      <label class="tool small"><input type="checkbox" id="rot-invert"> invert rotation (if the model turns the wrong way)</label>
-      <div class="chart">
-        <div class="chart-head"><b>Gyro</b><span class="unit">°/s</span><div class="legend" id="lg-gyro"></div></div>
-        <canvas id="c-gyro"></canvas>
-      </div>
-      <div class="chart">
-        <div class="chart-head"><b>Accelerometer</b><span class="unit">g</span><div class="legend" id="lg-accel"></div></div>
-        <canvas id="c-accel"></canvas>
+        <div class="charts">
+          <div class="chart">
+            <div class="chart-head"><b>Gyro</b><span class="unit">°/s</span><div class="legend" id="lg-gyro"></div></div>
+            <canvas id="c-gyro"></canvas>
+          </div>
+          <div class="chart">
+            <div class="chart-head"><b>Accelerometer</b><span class="unit">g</span><div class="legend" id="lg-accel"></div></div>
+            <canvas id="c-accel"></canvas>
+          </div>
+        </div>
       </div>
       <p class="note mono" id="motion-kv"></p>
     </section>
 
-    <section class="panel span-6" id="p-raw">
+    <section class="panel a-mac" id="p-usb">
       <header>
-        <h2>Raw report <small>64 bytes from hidraw</small></h2>
-        <label class="switch"><input type="checkbox" id="raw-pause"><span>Pause</span></label>
-      </header>
-      <p class="rawstats mono"></p>
-      <div class="hexgrid"></div>
-      <p class="legend-line">
-        <span class="sw g-buttons"></span>buttons <span class="sw g-analog"></span>sticks, triggers, pads
-        <span class="sw g-motion"></span>IMU <span class="sw g-meta"></span>header, sequence, unknown
-        · bytes glow when they change
-      </p>
-      <h3>Button bits <small>bytes 8–15, bit 0 → 7</small></h3>
-      <div class="bitgrid"></div>
-      <h3>Unknown bits seen</h3>
-      <div class="discovered note">No unknown bits have turned on yet.</div>
-    </section>
-
-    <section class="panel span-6" id="p-usb">
-      <header>
-        <h2>Mac side <small>what arrives over the cable</small></h2>
+        <h2>Mac side <small>over the cable</small></h2>
         <div class="tools">
           <label class="switch"><input type="checkbox" id="bridge"><span>Send to USB</span></label>
           <select id="source" title="What drives the USB gamepad">
@@ -99,81 +88,106 @@
           </select>
         </div>
       </header>
-      <p class="note mono" id="usb-status"></p>
-      <p class="warnbox" id="insecure" hidden>This page isn't a secure context, so Chrome hides the Gamepad API and WebHID. Open it at <code>http://localhost:8765</code> (<code>scripts/testbed.sh</code> sets up the tunnel).</p>
-      <h3>Gamepad API <small>what Chrome, SDL-style apps and web games see</small></h3>
-      <div id="gp-list"></div>
-      <h3>WebHID <small>raw 16-byte DeckPad reports</small> <button id="hid-connect">Connect DeckPad</button></h3>
-      <div id="hid-view"></div>
+      <div class="body">
+        <p class="note mono" id="usb-status"></p>
+        <p class="warnbox" id="insecure" hidden>This page isn't a secure context, so Chrome hides the Gamepad API and WebHID. Open it at <code>http://localhost:8765</code> (<code>scripts/testbed.sh</code> sets up the tunnel).</p>
+        <h3>Gamepad API <small>what Chrome and SDL-style apps see</small></h3>
+        <div id="gp-list"></div>
+        <h3>WebHID <small>raw 16-byte reports</small> <button id="hid-connect">Connect DeckPad</button></h3>
+        <div id="hid-view"></div>
+      </div>
     </section>
 
-    <section class="panel span-4" id="p-latency">
+    <section class="panel a-lat" id="p-latency">
       <header>
         <h2>Latency</h2>
         <button id="lat-reset">Reset</button>
       </header>
-      <p class="note mono" id="clock">syncing clocks…</p>
-      <div class="lat">
-        <div class="lat-head"><b>Wi-Fi stream</b><span class="mono" id="lat-wifi"></span></div>
-        <canvas id="h-wifi" class="histo"></canvas>
+      <div class="body">
+        <p class="note mono" id="clock">syncing clocks…</p>
+        <div class="lat">
+          <div class="lat-head"><b>Wi-Fi stream</b><span class="mono" id="lat-wifi"></span></div>
+          <canvas id="h-wifi" class="histo"></canvas>
+        </div>
+        <div class="lat">
+          <div class="lat-head"><b>USB · Gamepad API</b><span class="mono" id="lat-gamepad"></span></div>
+          <canvas id="h-gamepad" class="histo"></canvas>
+        </div>
+        <div class="lat">
+          <div class="lat-head"><b>USB · WebHID</b><span class="mono" id="lat-webhid"></span></div>
+          <canvas id="h-webhid" class="histo"></canvas>
+        </div>
+        <ul class="recent mono" id="lat-recent"></ul>
+        <p class="note">Tap any button on the Deck a few times. Each bar counts presses by how long they took from the daemon reading the controller to this page seeing them, corrected for the clock difference between the Deck and the Mac.</p>
       </div>
-      <div class="lat">
-        <div class="lat-head"><b>USB · Gamepad API</b><span class="mono" id="lat-gamepad"></span></div>
-        <canvas id="h-gamepad" class="histo"></canvas>
-      </div>
-      <div class="lat">
-        <div class="lat-head"><b>USB · WebHID</b><span class="mono" id="lat-webhid"></span></div>
-        <canvas id="h-webhid" class="histo"></canvas>
-      </div>
-      <ul class="recent mono" id="lat-recent"></ul>
-      <p class="note">Tap any button on the Deck a few times. Each bar counts presses by how long they took from the daemon reading the controller to this page seeing them, after correcting for the clock difference between the Deck and the Mac.</p>
     </section>
 
-    <section class="panel span-4" id="p-haptics">
-      <header><h2>Rumble</h2><button id="rumble-stop">Stop</button></header>
-      <div class="sliders">
-        <label><span>Left motor</span><input type="range" id="r-left" min="0" max="100" value="60"><output></output></label>
-        <label><span>Right motor</span><input type="range" id="r-right" min="0" max="100" value="60"><output></output></label>
-        <label><span>Duration</span><input type="range" id="r-ms" min="20" max="2000" step="10" value="250"><output></output></label>
-      </div>
-      <div class="buttons">
-        <button id="rumble" class="primary">Rumble</button>
-        <button data-preset="tap">Tap</button>
-        <button data-preset="double">Double tap</button>
-        <button data-preset="heartbeat">Heartbeat</button>
-        <button data-preset="ramp">Ramp</button>
-        <button data-preset="left">Left only</button>
-        <button data-preset="right">Right only</button>
-      </div>
-      <h2 class="h2-gap">Steam Input pad <small>after Steam's remapping</small></h2>
-      <div class="chips" id="steam-keys"></div>
-      <div class="gp-axes" id="steam-axes"></div>
-    </section>
+    <section class="panel a-dock dock" id="p-dock">
+      <header class="tabs" role="tablist">
+        <button role="tab" data-tab="raw">Raw report</button>
+        <button role="tab" data-tab="haptics">Rumble · Steam pad</button>
+        <button role="tab" data-tab="system">Deck</button>
+        <button role="tab" data-tab="log">Event log</button>
+      </header>
 
-    <section class="panel span-4" id="p-system">
-      <header><h2>Deck</h2></header>
-      <div class="tiles" id="sys-tiles"></div>
-      <h3>Inputs</h3>
-      <dl class="kvlist" id="sys-devices"></dl>
-      <h3>System</h3>
-      <dl class="kvlist" id="sys-host"></dl>
-    </section>
+      <div class="page" id="p-raw" data-page="raw">
+        <div class="pagebar">
+          <p class="rawstats mono"></p>
+          <label class="switch"><input type="checkbox" id="raw-pause"><span>Pause</span></label>
+        </div>
+        <div class="hexgrid"></div>
+        <p class="legend-line">
+          <span class="sw g-buttons"></span>buttons <span class="sw g-analog"></span>sticks, triggers, pads
+          <span class="sw g-motion"></span>IMU <span class="sw g-meta"></span>header, seq, unknown
+        </p>
+        <h3>Button bits <small>bytes 8–15, bit 0 → 7</small></h3>
+        <div class="bitgrid"></div>
+        <h3>Unknown bits seen</h3>
+        <div class="discovered note">No unknown bits have turned on yet.</div>
+      </div>
 
-    <section class="panel span-12" id="p-log">
-      <header>
-        <h2>Event log</h2>
-        <div class="tools" id="log-filters">
+      <div class="page" id="p-haptics" data-page="haptics">
+        <div class="pagebar"><h3>Rumble</h3><button id="rumble-stop">Stop</button></div>
+        <div class="sliders">
+          <label><span>Left motor</span><input type="range" id="r-left" min="0" max="100" value="60"><output></output></label>
+          <label><span>Right motor</span><input type="range" id="r-right" min="0" max="100" value="60"><output></output></label>
+          <label><span>Duration</span><input type="range" id="r-ms" min="20" max="2000" step="10" value="250"><output></output></label>
+        </div>
+        <div class="buttons">
+          <button id="rumble" class="primary">Rumble</button>
+          <button data-preset="tap">Tap</button>
+          <button data-preset="double">Double tap</button>
+          <button data-preset="heartbeat">Heartbeat</button>
+          <button data-preset="ramp">Ramp</button>
+          <button data-preset="left">Left only</button>
+          <button data-preset="right">Right only</button>
+        </div>
+        <h3>Steam Input pad <small>after Steam's remapping</small></h3>
+        <div class="chips" id="steam-keys"></div>
+        <div class="gp-axes" id="steam-axes"></div>
+      </div>
+
+      <div class="page" id="p-system" data-page="system">
+        <div class="tiles" id="sys-tiles"></div>
+        <h3>Inputs</h3>
+        <dl class="kvlist" id="sys-devices"></dl>
+        <h3>System</h3>
+        <dl class="kvlist" id="sys-host"></dl>
+      </div>
+
+      <div class="page" id="p-log" data-page="log">
+        <div class="pagebar tools" id="log-filters">
           <label class="chk s-deck"><input type="checkbox" value="deck" checked>Deck</label>
           <label class="chk s-steam"><input type="checkbox" value="steam" checked>Steam pad</label>
-          <label class="chk s-gamepad"><input type="checkbox" value="gamepad" checked>Gamepad API</label>
+          <label class="chk s-gamepad"><input type="checkbox" value="gamepad" checked>Gamepad</label>
           <label class="chk s-webhid"><input type="checkbox" value="webhid" checked>WebHID</label>
           <label class="chk s-touch"><input type="checkbox" value="touch" checked>Touch</label>
           <label class="chk s-daemon"><input type="checkbox" value="daemon" checked>Daemon</label>
           <label class="switch"><input type="checkbox" id="log-pause"><span>Pause</span></label>
           <button id="log-clear">Clear</button>
         </div>
-      </header>
-      <div class="log mono" id="log-list"></div>
+        <div class="log mono" id="log-list"></div>
+      </div>
     </section>
   </main>
 </body>

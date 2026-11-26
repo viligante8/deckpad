@@ -395,6 +395,18 @@ for (const b of document.querySelectorAll('[data-preset]')) {
   b.addEventListener('click', () => play(PRESETS[b.dataset.preset]));
 }
 
+// ---- dock tabs ----------------------------------------------------------------------------
+
+const tabs = [...document.querySelectorAll('#p-dock [role=tab]')];
+function showTab(name) {
+  if (!tabs.some((t) => t.dataset.tab === name)) name = tabs[0].dataset.tab;
+  for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.tab === name));
+  for (const page of document.querySelectorAll('#p-dock .page')) page.classList.toggle('active', page.dataset.page === name);
+  setPref('dockTab', name);
+}
+for (const t of tabs) t.addEventListener('click', () => showTab(t.dataset.tab));
+showTab(pref('dockTab', 'raw'));
+
 // ---- system / devices ---------------------------------------------------------------------
 
 function tile(label, value, sub = '') {
@@ -403,6 +415,9 @@ function tile(label, value, sub = '') {
 
 function renderSystem(s) {
   const b = s.battery ?? {};
+  const pill = $('#pill-sys');
+  pill.dataset.state = b.percent === null || b.percent === undefined ? 'none' : b.percent < 15 ? 'bad' : b.percent < 30 ? 'warn' : 'none';
+  pill.querySelector('span').textContent = `${fmt(b.percent)}%${b.status === 'Charging' ? ' charging' : ''} · CPU ${fmt(s.cpu_temp)} °C · fan ${fmt(s.fan_rpm)} rpm`;
   const up = s.uptime ? `${Math.floor(s.uptime / 3600)}h ${Math.floor((s.uptime % 3600) / 60)}m` : '–';
   $('#sys-tiles').innerHTML = [
     tile('Battery', `${fmt(b.percent)}%`, `${b.status ?? ''}${b.health ? ` · health ${b.health}%` : ''}`),
