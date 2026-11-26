@@ -1,0 +1,31 @@
+Item Class: Body Armours
+Rarity: Rare
+Chimeric Curtain
+Necrotic Armour
+--------
+Evasion Rating: 520 (augmented)
+Energy Shield: 107 (augmented)
+--------
+Requirements:
+Level: 84
+Dex: 140
+Int: 140
+--------
+Sockets: W-W W
+--------
+Item Level: 85
+--------
+{ Prefix Modifier "Cerulean" (Tier: 8) — Mana }
++38(35-39) to maximum Mana
+{ Prefix Modifier "Cherub's" (Tier: 5) — Defences, Evasion, Energy Shield }
++81(49-85) to Evasion Rating
++24(23-28) to maximum Energy Shield
+{ Prefix Modifier "Hummingbird's" (Tier: 1) — Defences, Evasion, Energy Shield }
+39(39-42)% increased Evasion and Energy Shield
+16(16-17)% increased Stun and Block Recovery
+{ Suffix Modifier "of the Lost" (Tier: 6) — Chaos, Resistance }
++8(5-10)% to Chaos Resistance
+{ Suffix Modifier "of the Whelpling" (Tier: 8) — Elemental, Fire, Resistance }
++8(6-11)% to Fire Resistance
+{ Suffix Modifier "of the Walrus" (Tier: 4) — Elemental, Cold, Resistance }
++33(30-35)% to Cold Resistance

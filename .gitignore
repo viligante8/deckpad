@@ -6,3 +6,5 @@ dist/
 .venv/
 .DS_Store
 deckpad-*.json
+/dist/
+/packs/poe/engine/node_modules/

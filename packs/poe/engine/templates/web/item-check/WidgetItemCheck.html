@@ -1,0 +1,9 @@
+  <div class="deck-item-check">
+    <!-- Deck: the item check fills the Item tab instead of floating at its overlay anchor. -->
+    <template v-if="item">
+      <MapCheck v-if="isMapLike"
+        :item="item" :config="config.maps" />
+      <ItemInfo v-else
+        :item="item" />
+    </template>
+  </div>

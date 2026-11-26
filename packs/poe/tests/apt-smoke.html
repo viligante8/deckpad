@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Awakened PoE Trade engine: smoke test</title>
+<pre id="out">running…</pre>
+<script type="module">
+// Drives the bundled Awakened PoE Trade engine like its price-check window does: config, data, leagues,
+// parse a copied item, presets, which API, the trade request; with ?search, a real search too.
+// Open http://127.0.0.1:8766/packs/poe/tests/apt-smoke.html (the hub serves it); the result lands in window.__result.
+globalThis.__APT_BASE__ = new URL('../apt/', location.href).href;
+const apt = await import('../apt/apt.js');
+const out = document.querySelector('#out');
+const result = window.__result = { steps: [] };
+const step = (name, v) => { result.steps.push(name); if (v !== undefined) result[name] = v; out.textContent = JSON.stringify(result, null, 2); };
+try {
+  apt.setHost({
+    proxy: (url, init = {}) => fetch('/api/packs/poe/fetch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: `https://${url}`, method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body ?? null }),
+    }),
+  });
+  await apt.initConfig();
+  step('config', { language: apt.AppConfig().language, statRange: apt.AppConfig('price-check')?.searchStatRange });
+  await apt.data.init('en');
+  step('data');
+  const leagues = apt.useLeagues();
+  await leagues.load();
+  step('leagues', { selected: leagues.selectedId.value, list: leagues.list.value.map((l) => l.id) });
+  for (const file of ['items/mitts.txt', 'items/curtain.txt']) {
+    const parsed = apt.parseClipboard(await (await fetch(file)).text());
+    if (parsed.isErr()) { step(file, { error: parsed.error }); continue; }
+    const item = parsed.value;
+    const widget = apt.AppConfig('price-check');
+    const { presets, active } = apt.createPresets(item, {
+      league: leagues.selectedId.value, collapseListings: widget.collapseListings, activateStockFilter: widget.activateStockFilter,
+      searchStatRange: widget.searchStatRange, useEn: apt.AppConfig().useIntlSite, currency: undefined,
+    });
+    const preset = presets.find((p) => p.id === active);
+    const api = apt.tradeCommon.apiToSatisfySearch(item, preset.stats, preset.filters);
+    const request = apt.trade.createTradeRequest(preset.filters, preset.stats);
+    const r = {
+      name: item.info.refName, category: item.category, rarity: item.rarity, presets: presets.map((p) => p.id), active, api,
+      stats: preset.stats.filter((s) => !s.hidden).map((s) => `${s.disabled ? '[ ]' : '[x]'} ${s.tag} ${s.text}${s.roll ? ` min ${s.roll.min}` : ''}`),
+    };
+    if (location.search.includes('search')) {
+      const sr = await apt.trade.requestTradeResultList(request, preset.filters.trade.league);
+      const listings = await apt.trade.requestResults(sr.id, sr.result.slice(0, 10), { accountName: '' });
+      r.search = { total: sr.total, prices: listings.map((l) => `${l.priceAmount} ${l.priceCurrency}`) };
+    }
+    step(file, r);
+  }
+  step('done');
+} catch (e) {
+  step('error', String(e.stack ?? e));
+}
+</script>

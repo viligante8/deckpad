@@ -18,3 +18,14 @@ jobs:
       # SteamOS ships python-dbus-next 0.2.3; without it the Bluetooth tests are skipped.
       - run: pip install dbus-next==0.2.3
       - run: PYTHONPATH=src python -m unittest discover -s tests -t . -v
+
+  deckhost:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: host/go.mod
+      - run: cd host && go vet ./... && go test ./...
+      # The agent ships as a Windows .exe: make sure it builds.
+      - run: cd host && GOOS=windows GOARCH=amd64 go build -o /dev/null . && GOOS=darwin GOARCH=arm64 go build -o /dev/null .

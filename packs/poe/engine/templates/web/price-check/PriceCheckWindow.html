@@ -1,0 +1,30 @@
+  <div id="price-window" class="deck-price-window">
+    <!-- Deck: fills the Item tab. A slim header (league: tap for APT's settings; the divine price), no close
+         button (nothing to go back to), related items and the rate limiter along the bottom. -->
+    <div class="deck-titlebar">
+      <button class="deck-league" type="button" @click="openLeagueSelection">
+        <i class="fas fa-cog" /> {{ title }}
+      </button>
+      <span v-if="item?.isOk()" class="deck-item-name" :data-rarity="item.value.rarity">{{ item.value.info.name }}</span>
+      <span v-else class="deck-item-name" />
+      <span v-if="stableOrbCost" class="deck-rate"><img src="/images/divine.png"> {{ stableOrbCost }} c</span>
+      <i v-else-if="xchgRateLoading()" class="fas fa-dna fa-spin deck-rate" />
+      <rate-limiter-state class="deck-ratelimit" />
+    </div>
+    <div class="deck-price-body">
+      <background-info />
+      <template v-if="item?.isErr()">
+        <ui-error-box class="m-4">
+          <template #name>{{ t(item.error.name) }}</template>
+          <p>{{ t(item.error.message) }}</p>
+        </ui-error-box>
+        <pre class="deck-raw">{{ item.error.rawText }}</pre>
+      </template>
+      <template v-else-if="item?.isOk()">
+        <unidentified-resolver :item="item.value" @identify="handleIdentification($event)" />
+        <checked-item v-if="isLeagueSelected"
+          :item="item.value" :advanced-check="advancedCheck" />
+      </template>
+    </div>
+    <related-items v-if="item?.isOk()" class="deck-related" :item="item.value" click-position="stash" />
+  </div>

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" style="font-size: 19px">
+<meta charset="utf-8">
+<title>Awakened PoE Trade UI on a page</title>
+<link rel="stylesheet" href="../apt/assets/apt.css"><style>html{font-size:19px}</style>
+<body style="margin: 0; background: #1a202c; height: 100vh">
+<div id="app" style="height: 100vh; position: relative"></div>
+<script type="module">
+// APT's own widgets mounted on a page, fed an item the way its main process does.
+//   http://127.0.0.1:8766/packs/poe/tests/apt-ui.html?item=items/mitts.txt
+window.__trace = [];
+const _fetch = window.fetch;
+window.fetch = async (u, i) => { const r = await _fetch(u, i); window.__trace.push(`${r.status} ${String(u).slice(0, 90)}`); return r; };
+globalThis.__APT_BASE__ = new URL('../apt/', location.href).href;
+const apt = await import('../apt/apt.js');
+window.apt = apt;
+window.__trace.push('imported');
+apt.setHost({
+  proxy: (url, init = {}) => fetch('/api/packs/poe/fetch', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: `https://${url}`, method: init.method ?? 'GET', headers: Object.fromEntries(new Headers(init.headers ?? {})), body: init.body ?? null }),
+  }),
+});
+try { await apt.mount(document.querySelector('#app')); await import('../deck-touch.js'); } catch (e) { window.__err = String(e.stack ?? e); throw e; }
+window.__mounted = true;
+const file = new URLSearchParams(location.search).get('item') ?? 'items/mitts.txt';
+apt.itemText(await (await fetch(file)).text(), new URLSearchParams(location.search).get('target') ?? 'price-check');
+if (location.search.includes('numpad')) setTimeout(() => { document.querySelectorAll('input[type=number]')[2]?.focus(); }, 3000);
+if (location.search.includes('autosearch')) setTimeout(() => document.querySelector('.deck-primary')?.click(), 2500);
+</script>
+</body>
+</html>

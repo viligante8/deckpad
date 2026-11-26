@@ -60,6 +60,8 @@ The README covers what the project is and how to use it.
 | Controller mode | Non-Steam game "DeckPad" in Steam (added from `~/.local/share/applications/deckpad.desktop`). It still runs `~/deckpad/bin/deckpad screen` (the staging copy, fine: the screen app needs no root); new shortcuts point at `/home/.deckpad/bin/deckpad`. No custom Steam Input layout yet. |
 | Mac | Moonlight 6.2 has DeckPad's SDL mapping in its settings (`bin/deckpad mapping --moonlight`). It covers Bluetooth too. The Mac is paired with the Deck over Bluetooth LE (2026-11-26, listed as "steamdeck"). VS Code has Bluetooth permission (for `tools/blescan.swift`). |
 | Bluetooth | DeckPad mode **auto** (saved in `/var/lib/deckpad/settings.json`), so it powers the Deck's Bluetooth on (it was off). `/etc/bluetooth/main.conf` has DeckPad's `DeviceID = usb:1209:0001:0200` (from `deckpad install`). The Deck also has bonds with AirPods, a DualSense and a keyboard: `deckpad ble forget` only removes hosts DeckPad served. |
+| Gaming PC | `vitopc` (Windows 11 25H2), reached over the owner's WireGuard VPN (~60 ms; the PC sees the Mac as the VPN's NAT address, so it can't connect back). SSH: `ssh vitopc` (user `vilig`, key `~/.ssh/vitopc`, entry in `~/.ssh/config`; Windows OpenSSH, admin, shell `cmd`). PoE 1: `H:\SteamLibrary\steamapps\common\Path of Exile`, PoE 2: `F:\SteamLibrary\steamapps\common\Path of Exile 2` (`PathOfExileSteam.exe`). Awakened PoE Trade runs there. |
+| deckhost | Hub: `dist/deckhost install hub --reverse vitopc` (2026-11-26): LaunchAgent `com.deckpad.hub` running `dist/deckhost` from this checkout (packs live from `packs/`), log `~/.deckpad/hub.log`; it keeps `ssh -R 127.0.0.1:8767` to the PC, and serves the Deck's browser view as a proxy on port 8769 (pack.json `browse` hosts; the screen app is started with `--proxy-server`). Agent: `%LOCALAPPDATA%\DeckPad\deckhost.exe install --hub 127.0.0.1`, task "DeckPad agent", log `agent.log` next to it, with a **Defender exclusion** for that folder (gotcha 22). Update the PC: `deckhost.exe uninstall`, `scp dist/deckhost.exe vitopc:AppData/Local/DeckPad/`, `deckhost.exe install --hub 127.0.0.1`. |
 | GitHub | Not pushed yet. The owner creates an empty repo; then `git remote add origin <url> && git push -u origin main`. |
 
 **Verified end to end:** the Mac enumerates `DeckPad` (VID `0x1209`, PID `0x0001`, bcdDevice
@@ -96,6 +98,11 @@ companion pushes from the Mac over the cable.
 - the Gamepad API and WebHID panels in Chrome
 - controller mode: which Steam Input template the shortcut gets (if trackpads act as a mouse, the
   page ignores it, but an iframe doesn't). Also try turning Steam Input off for the shortcut.
+- Keys (USB keyboard, 2026-11-26: the Mac enumerates it as usage 1/6 and receives the reports,
+  `/api/keys` with only Shift presses; the guard refuses while another app is in front): does
+  Moonlight forward the keystrokes, does PoE's chat take them at that speed (12 ms per report), does
+  Enter open chat while PoE is in controller mode, and does the Ctrl+D price check reach Awakened PoE
+  Trade? macOS may show the Keyboard Setup Assistant the first time; closing it is fine.
 - Bluetooth: every button and paddle by hand, latency measured end to end, the battery level in macOS's
   Bluetooth menu, reconnection after a Deck reboot or sleep (a daemon restart reconnects in ~2 s), and the
   `auto` handover when the cable goes in and out (USB took over fine once).
@@ -206,7 +213,9 @@ companion pushes from the Mac over the cable.
 11. **`pkill -f <pattern>` over `deck.sh` kills its own SSH shell**, because the pattern is also in that shell's
     command line (exit 255). Use `pgrep`/`pkill` with a pattern that can't match itself (e.g. `'[q]ml6'`).
 12. In Game Mode the user starts the screen app from the library; Steam's menu (or killing the process) quits it.
-    Launching it from SSH into the gamescope session hasn't been tried, so ask the user to relaunch it.
+    To restart it from the Mac (after a `screen.qml` or `deckpad screen` change): `pkill -f "[q]ml6 /home/deck/deckpad"`, then
+    `steam -ifrunning steam://rungameid/15234270778724712448` over `deck.sh` (DeckPad's shortcut id: appid 3547005071 from
+    `shortcuts.vdf`, `<< 32 | 0x02000000`). Verified 2026-11-26.
 13. **sudo uses the last matching rule**, and reads `sudoers.d` in name order. SteamOS's `sudoers.d/wheel`
     (`%wheel ALL=(ALL) ALL`, password) overrides any NOPASSWD rule in a file that sorts before it, hence
     `zz-deckpad`. `sudo -l <command>` still lists the earlier rule as matching, so it's no proof: run the command
@@ -229,9 +238,63 @@ companion pushes from the Mac over the cable.
     joysticks, the old IDs stayed). Forget the device on the Mac, `deckpad ble forget`, pair again. Keep the
     GATT layout stable.
 21. zsh's builtin `log` shadows macOS's: use `/usr/bin/log show --predicate 'subsystem BEGINSWITH "com.apple.bluetooth"'`
+22. **Windows Defender quarantines the agent** as `Behavior:Win32/Persistence.A!ml` once it registers its
+    logon task (an unsigned exe in AppData starting itself hidden at logon, installed from a remote shell).
+    It removed the exe *and* the task. Fixed with a Defender exclusion for `%LOCALAPPDATA%\DeckPad` (the owner's
+    choice). `Get-MpThreatDetection` shows detections. Signing releases is the real fix.
+23. **Windows over SSH**: the session isn't the desktop (no foreground window, no clipboard), so the agent runs
+    as a logon task with an interactive token (`deckhost install`). `%USERDOMAIN%` is `WORKGROUP` there (use
+    `%COMPUTERNAME%\%USERNAME%`), `schtasks /end` stops conhost but not the deckhost under it (install kills
+    it), and a running .exe can't be overwritten. Send PowerShell as `-EncodedCommand` (UTF-16LE base64):
+    `cmd`'s quoting eats `'...'` and `$`.
     to see what the Mac's Bluetooth stack does (scans, HID, connection intervals).
 
 ## Roadmap (next steps in order)
+
+**Game packs (2026-11-26)**: `deckhost` (Go, `host/`) is a hub on the Mac and an agent on the gaming PC;
+packs (`packs/`) are web pages run on the Deck with a small SDK. Verified with a simulated PoE session
+(`deckhost hub --sim poe=<log>`): the Deck switches to the pack full screen, the session rebuilds from the
+log, copied items show with poe.ninja prices (through the hub), the economy tab loads Covens. **On the real
+PC** (over the VPN, through `--reverse`): the agent detects PoE 1, tails its Client.txt, the Deck switches to
+the pack within 2 s, and the owner saw it working. **Price check from the Deck** (2026-11-26): `pack.json`
+`buttons` lends R4 to the pack (the daemon keeps it from the host while the pack is pushed and a screen is
+connected), the page asks the hub to `press` Ctrl+C, the agent presses it with `SendInput` (only while PoE is in
+front), and the copy comes back within ~0.3 s over the VPN (tested through the API; R4 by hand not yet). The Item tab
+then shows **Awakened PoE Trade itself** (2026-11-26): its own TypeScript, templates and data, bundled
+unchanged by `packs/poe/engine` (Vite with APT's plugins and Tailwind, its locked dependency versions) into
+`packs/poe/apt/`, run in a frame (`apt.html`) with DeckPad as its "main process" (`aptview.js`): web requests
+through the hub, its settings in the hub's store, items as its `MAIN->CLIENT::item-text` event, game log lines
+as `game-log`. Only `IPC.ts` is replaced (`engine/shims/`), `DeckHost.vue` stands in for its overlay window,
+and `engine/templates/` swaps the templates of three components for the Deck (two columns, the item check
+full size); their scripts stay APT's. `deck-touch.js` adds a number pad for its number fields and
+drag-to-scroll. Verified in WebKit against the live trade site: presets, Q20 values, pseudo totals,
+listings, item check. "Find in Stash" uses `deck.paste()` (the agent: clipboard, Ctrl+F, Ctrl+V, Enter,
+clipboard back). Its links open in the screen app's browser view (`screen.qml`), online through the hub's
+proxy (port 8769, pack.json `browse` hosts) over the cable. Not yet on the Deck: the browser view and number
+pad by hand (needs the screen app relaunched), R5, a real map copy in the item check, PoE 2 (Exiled
+Exchange 2's source isn't in `~/dev`).
+
+**Rebuilding the APT bundle** after `git pull` in `~/dev/awakened-poe-trade` (Node through nvm):
+`cd packs/poe/engine && npm install && npm run build`. It regenerates `packs/poe/apt/` (code, CSS, data with
+the index files APT's build makes). `packs/poe/tests/apt-smoke.html` and `apt-ui.html` (served by the hub)
+check it in a browser: `snapshot http://127.0.0.1:8766/packs/poe/tests/apt-ui.html?item=items/curtain.txt`.
+
+The owner plays PoE 1 (and PoE 2 from its December league) streamed from the PC through Moonlight, so the
+game's log and clipboard are on the PC. Keyboard macros into PoE didn't work there ("can't type at all", even
+by hand, so probably PoE's controller mode); the owner moved on from them.
+
+PoE pack roadmap, reusing what's already in ~/dev rather than rewriting it:
+- Item: done with Awakened PoE Trade itself (above). Next: Exiled Exchange 2 the same way for PoE 2, and the
+  Craft of Exile API (`~/dev/CraftOfExileAPI`, `POST /items/parse`) for craft hints if APT's own CoE link isn't enough.
+- Character: Path of Building's own calculations, headless (`~/dev/PathOfBuilding`, `src/HeadlessWrapper.lua`,
+  LuaJIT is installed) run by the hub, from a PoB code / pobb.in link or the character API. Then build-guide
+  steps (PoB notes, maxroll planners).
+- Data: RePoE (`~/dev/repoe`, `~/dev/poe1`), LibGGPK3 for anything not exported.
+- Packs reaching local services (the CoE API on localhost:5256, PoB) need a `services` entry in pack.json;
+  today `network` is internet hosts only.
+- Hub to-dos: a pairing token for agents (anyone on the LAN can connect now), per-pack origins (packs share
+  the hub's origin, so their localStorage isn't separated), the Deck showing an error page while the hub is down,
+  touch-only taps inside pack pages.
 
 1. **Live check**: run `scripts/testbed.sh`, press everything, and settle the open items listed under "Dev setup",
    including every button in Moonlight during a stream.

@@ -161,12 +161,13 @@ Then, once, in Desktop Mode: Steam → Games → *Add a Non-Steam Game to My Lib
 **DeckPad**. From then on, start DeckPad from your library in Game Mode. The daemon is
 already running from boot; if it isn't, the app starts it (no sudo).
 
-The screen has three views, switched by touch:
+The screen has four views, switched by touch:
 
 - **Status**: whether a host is connected over USB and how many reports/s it gets, switches
   for sending input, Steam Input remaps, the gyro and the USB gamepad itself (off gives the
   port back to docks and drives), plus battery, temperatures, fan and the cable link.
 - **Inputs**: a live drawing of every control.
+- **Keys**: macro buttons that type into the computer through DeckPad's USB keyboard (see below).
 - **Companion**: whatever the computer sends: a web page, a grid of live stat cards, or notes.
 
 The computer pushes to the companion view over HTTP on the cable link
@@ -193,6 +194,70 @@ SteamOS's own `qml6` (Qt 6 and QtWebEngine ship with the OS, so nothing is insta
 is a full-screen web view on `http://127.0.0.1:8765/screen.html`, served by the daemon.
 The UI only reacts to real touches, not to a trackpad acting as a mouse. The Steam and
 Quick Access buttons still open Steam's menus on the Deck, which is also how you quit.
+
+### Macro buttons (Keys)
+
+The USB gadget includes a keyboard next to the gamepad. Each button on the **Keys** view types a macro
+through it. On a Mac running Moonlight the keystrokes go on to the streamed game. The defaults are
+Path of Exile 1 and 2 chat commands (`/hideout`, `/kingsmarch`, `/remaining`, `/exit`, ...) and the
+price-check hotkey of Awakened PoE Trade / Exiled Exchange 2 (Ctrl+D). Red buttons ask for a second tap.
+
+When `bin/deckpad companion` runs on the Mac, it tells the Deck which app is in front, and the Deck
+refuses to type unless that's Moonlight, so `/exit⏎` never lands in a terminal. The keyboard needs the
+USB cable (not Bluetooth yet) and assumes a US layout on the machine that interprets the keys.
+
+```bash
+curl -X POST 192.168.77.1:8765/api/keys -H 'Content-Type: application/json' -d '{"profile": "poe1", "macro": "hideout"}'
+curl ... -d '{"keys": "{enter}{ctrl+a}/played{enter}"}'   # any macro text (see src/deckpad/keyboard.py)
+curl -X POST 192.168.77.1:8765/api/macros -H 'Content-Type: application/json' -d '{"profiles": [
+  {"id": "mine", "name": "Mine", "macros": [
+    {"id": "ho", "label": "Hideout", "chat": "/hideout", "tone": "good"},
+    {"id": "flask", "label": "Flasks", "keys": "12345"}]}]}'   # replace the buttons
+curl ... /api/macros ... -d '{"reset": true}'               # back to the defaults
+```
+
+Macro text is typed literally, with `{enter}`, `{esc}`, `{f5}`, chords like `{ctrl+a}` and pauses like
+`{wait 100}` in braces (`{{` for a literal brace). `chat` is shorthand for `{enter}{ctrl+a}<line>{enter}`.
+
+## Game packs
+
+The Deck's screen can be a companion for the game you're playing. The **Path of Exile** pack shows your
+session (zone, map timer, maps/hour, deaths) and the economy from poe.ninja, and runs **Awakened PoE Trade**
+itself, laid out for the touchscreen: point at an item and press **R4** for its price check, **R5** for its
+item info and map check (the Deck button has the PC press Ctrl+C). Its links open full screen on the Deck,
+online through the Mac over the cable. A pack is one folder of `pack.json` plus a web page; see
+[packs/README.md](packs/README.md).
+
+The PoE pack's Awakened PoE Trade build (`packs/poe/apt/`) comes from an Awakened PoE Trade checkout
+(`~/dev/awakened-poe-trade`, or `APT_DIR`); rebuild it after updating that checkout, with Node:
+`cd packs/poe/engine && npm install && npm run build`.
+
+It takes `deckhost`, a single Go binary (`host/`), on the computers around the Deck:
+
+```bash
+(cd host && go build -o ../dist/deckhost . && GOOS=windows GOARCH=amd64 go build -o ../dist/deckhost.exe .)
+./dist/deckhost hub          # on the Mac, while the Deck is plugged in
+deckhost.exe                 # on the gaming PC: finds the hub on the LAN by itself
+```
+
+When a game with a pack starts on the PC, the Deck switches to that pack, full screen (the corner button
+brings DeckPad's tabs back).
+
+To have both start at login, run `install` with the flags they should run with (it uses the binary where it
+is, so keep it there; `deckhost uninstall [hub|agent]` undoes it):
+
+```bash
+./dist/deckhost install hub                  # macOS: a LaunchAgent, log in ~/.deckpad/hub.log
+deckhost.exe install                         # Windows: a logon task, log in %LOCALAPPDATA%\DeckPad\agent.log
+```
+
+If the PC can't connect to the Mac (a VPN that NATs, a firewall) but the Mac can SSH into the PC, let the
+hub carry the agent's connection over SSH: `deckhost install hub --reverse <pc>` on the Mac (a key login,
+no password prompts) and `deckhost.exe install --hub 127.0.0.1` on the PC.
+
+Windows Defender may take the agent for malware (`Behavior:Win32/Persistence.A!ml`: an unsigned program
+that starts itself at logon, watches the clipboard and the window in front). If it removes it, exclude
+the agent's folder in Windows Security, or run `deckhost.exe agent` by hand instead of installing it.
 
 ## On the Deck
 
@@ -250,22 +315,27 @@ bin/deckpad              launcher for running from a checkout
 src/deckpad/
   report.py              raw Steam Deck controller report: layout, parser, feature reports (IMU, rumble)
   gamepad.py             the gamepad the host sees: HID descriptor, packing, input mapping, SDL mapping
-  usb.py                 configfs gadget (HID + NCM network) + non-blocking /dev/hidg0 writer
+  usb.py                 configfs gadget (gamepad + NCM network + keyboard) + non-blocking /dev/hidg0 writer
+  keyboard.py            the USB keyboard: descriptor, US key map, macro syntax, in-order report writer
+  macros.py              macro button profiles (Path of Exile defaults) and their validation
   usbnet.py              the cable network link: the Deck's address and a tiny DHCP server
   hogp.py                Bluetooth LE: the HID over GATT services, advertisement, notification pacing
   hcimon.py              Bluetooth LE: flow control from the HCI monitor (reports still on their way)
   ble.py                 Bluetooth LE: runs that through BlueZ (GATT app, advertising, pairing agent)
-  settings.py            what the daemon keeps across restarts (Bluetooth mode, paired hosts)
+  settings.py            what the daemon keeps across restarts (Bluetooth mode, paired hosts, macros)
   controller.py          hidraw discovery and reader
   inputs.py              touchscreen and Steam Input pad (evdev)
   daemon.py              ties it together; WebSocket protocol for the test bed and screen
   screen.py              what the Deck's screen shows, and validation of host pushes
-  server.py, websocket.py  tiny HTTP + RFC 6455 server (stdlib only), POST /api/screen and /api/ble
+  server.py, websocket.py  tiny HTTP + RFC 6455 server (stdlib only), POST /api/screen, /api/ble, /api/keys, /api/macros
   install.py             appliance install: systemd unit, polkit, firewalld zone, optional dev sudo rule
   moonlight.py           (Mac) add DeckPad's SDL mapping to Moonlight's settings
   companion.py           (Mac) live Mac stats pushed to the Deck's screen
   shell/screen.qml       full-screen QtWebEngine window for controller mode
   web/                   the test bed page (index.html) and the Deck's screen (screen.html)
+host/                    deckhost (Go, no dependencies): the hub on the Mac, the agent on the gaming PC, the pack SDK
+packs/                   game packs (packs/poe: Path of Exile) and how to write one
+packs/poe/engine/        builds Awakened PoE Trade into packs/poe/apt/ (its code, Deck templates and styles)
 scripts/                 Mac-side helpers: deploy, testbed, status, ssh (over the cable)
 tools/                   verification: daemon smoke test, Mac USB listener, headless page snapshot
 tests/                   unit tests (python3 -m unittest discover -s tests -t .)

@@ -1,0 +1,156 @@
+/* Awakened PoE Trade on the Deck's touchscreen. The Deck's 7" 1280×800 panel is ~216 px per inch, so the
+   ~1 cm touch target that research and platform guides converge on (Apple 44 pt, Material 48 dp,
+   Parhi et al. 9.2 mm) is ~76–85 px here: rows are 64 px+ with the whole row as the target, controls
+   52–64 px, 6–8 px between them. No hover on touch: every control shows a pressed state. Things you tap
+   most sit where thumbs rest when holding the Deck: the bottom bars, the pagers on the outer edges.
+   Colours are the pack's (Tailwind's grays are remapped in build.mjs). */
+
+:root {
+  --d-bg: #0d0c0b; --d-panel: #171513; --d-panel-2: #1f1c19; --d-line: #2c2823; --d-line-2: #3a342d;
+  --d-text: #ece4d8; --d-text-2: #b3a796; --d-text-3: #7d725f;
+  --d-gold: #c8a46a; --d-good: #4fbf67; --d-warn: #e0a83a; --d-bad: #e0533f;
+  --d-row: 64px; --d-ctl: 56px; --d-gap: 8px; --d-radius: 12px;
+}
+
+html, body, #app { background: var(--d-bg) !important; color: var(--d-text); }
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
+/* Touches arrive as mouse events in Game Mode: never show a mouse cursor anywhere. */
+*, *::before, *::after { cursor: none !important; }
+button { touch-action: manipulation; }
+button:active { filter: brightness(1.35); }
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
+
+.deck-host { position: absolute; inset: 0; display: flex; }
+.deck-host > * { flex: 1; min-width: 0; }
+
+/* ---- window and header -------------------------------------------------------------------------------- */
+.deck-price-window { display: flex; flex-direction: column; height: 100%; width: 100%; background: var(--d-bg); }
+.deck-titlebar { flex: none; display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 64px 0 10px; /* right: DeckPad's corner button */ border-bottom: 1px solid var(--d-line); background: var(--d-panel); }
+.deck-league { height: 44px; padding: 0 16px; border-radius: 10px; font-size: 18px; font-weight: 600; color: var(--d-gold); background: var(--d-panel-2); border: 1px solid var(--d-line-2); }
+.deck-league i { color: var(--d-text-3); margin-right: 6px; }
+.deck-rate { display: flex; align-items: center; gap: 6px; font-size: 18px; color: var(--d-text-2); font-variant-numeric: tabular-nums; }
+.deck-rate img { width: 26px; height: 26px; }
+.deck-item-name { flex: 1; min-width: 0; text-align: center; font-size: 20px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--d-text); }
+.deck-item-name[data-rarity=Rare] { color: #e6d35a; }
+.deck-item-name[data-rarity=Unique] { color: #c97a3a; }
+.deck-item-name[data-rarity=Magic] { color: #8a8cff; }
+.deck-item-name[data-rarity=Gem] { color: #2fb6a6; }
+.deck-ratelimit, .apt-RateLimiterState-button { position: static !important; margin: 0 !important; height: 40px; padding: 0 14px !important; border-radius: 10px !important; font-size: 15px; line-height: 40px !important; }
+.deck-price-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.deck-related { flex: none; max-height: 160px; overflow: hidden; border-top: 1px solid var(--d-line); }
+.deck-raw { margin: 16px; padding: 12px; border-radius: 10px; background: var(--d-panel); white-space: pre-wrap; font-size: 14px; color: var(--d-text-2); }
+
+/* ---- two columns ------------------------------------------------------------------------------------- */
+.deck-checked { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 12px; padding: 10px 12px 10px 10px; }
+.deck-checked-filters, .deck-checked-results { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.deck-checked-head { flex: none; display: flex; flex-direction: column; gap: 8px; }
+.deck-checked-head:empty { display: none; }
+
+/* FilterName: what's searched (base / category) and corrupted, both tappable */
+.filter-name { display: flex; gap: var(--d-gap); }
+.filter-name > button { flex: 1; min-height: 52px; border-radius: var(--d-radius) !important; padding: 0 16px !important; font-size: 19px; font-weight: 600; text-align: left;
+  background: var(--d-panel); border: 1px solid var(--d-line-2) !important; color: var(--d-text); }
+.filter-name > button + button { flex: none; text-align: center; }
+
+/* ---- filters: chips, the stat list, the bar --------------------------------------------------------------- */
+.deck-filters { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.deck-chips { flex: none; display: flex; flex-wrap: wrap; gap: var(--d-gap); }
+.deck-chips:empty { display: none; }
+.apt-FilterBtnLogical-btn, .apt-FilterBtnNumeric-btn {
+  display: inline-flex !important; align-items: center; min-height: 52px; padding: 0 14px !important; border-radius: var(--d-radius) !important;
+  font-size: 18px !important; background: var(--d-panel) !important; border: 1px solid var(--d-line-2) !important; color: var(--d-text-2) !important; }
+.apt-FilterBtnLogical-active, .apt-FilterBtnNumeric-active { border-color: var(--d-gold) !important; color: var(--d-text) !important; background: color-mix(in srgb, var(--d-gold) 14%, var(--d-panel)) !important; }
+.apt-FilterBtnLogical-btn img { width: 28px; height: 28px; }
+.apt-FilterBtnNumeric-btn button { min-height: 50px; padding: 0 6px 0 2px; }
+.apt-FilterBtnNumeric-input { min-width: 64px !important; height: 40px; margin: 0 2px; padding: 0 8px; border-radius: 8px; font-size: 20px !important; text-align: center;
+  background: var(--d-bg) !important; color: var(--d-text) !important; }
+
+.deck-stat-wrap, .deck-results-wrap { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.deck-stat-list, .deck-results-body { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; }
+.deck-stat-wrap { flex-direction: row-reverse; } /* filters pager on the left edge, by the rail: left thumb */
+.deck-pager { flex: none; width: 56px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.deck-pager button { height: 84px; border-radius: var(--d-radius); background: var(--d-panel); border: 1px solid var(--d-line-2); color: var(--d-text-2); font-size: 22px; }
+.deck-pager button:disabled { opacity: .25; }
+.deck-pager.is-idle { display: none; }
+.deck-empty { padding: 18px; color: var(--d-text-3); font-size: 18px; }
+
+/* a stat filter row (templates/…/FilterModifier.html) */
+.deck-mod { border-radius: var(--d-radius); background: var(--d-panel); border: 1px solid var(--d-line); }
+.deck-mod.is-on { border-color: color-mix(in srgb, var(--d-gold) 55%, var(--d-line)); background: color-mix(in srgb, var(--d-gold) 9%, var(--d-panel)); }
+.deck-mod.is-hidden:not(.is-on) { opacity: .7; }
+.deck-mod-row { display: flex; align-items: center; min-height: var(--d-row); }
+.deck-mod-toggle { flex: 1; min-width: 0; min-height: var(--d-row); display: flex; align-items: center; gap: 14px; padding: 6px 8px 6px 14px; text-align: left; background: none; border: 0; color: inherit; }
+.deck-check { flex: none; width: 34px; height: 34px; border-radius: 9px; border: 2px solid var(--d-line-2); background: var(--d-bg);
+  display: grid; place-items: center; color: transparent; font-size: 17px; }
+.deck-mod.is-on .deck-check { background: var(--d-gold); border-color: var(--d-gold); color: #1a1408; }
+.deck-mod-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.deck-mod-text { font-size: 19px; line-height: 1.25; color: var(--d-text-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.deck-mod.is-on .deck-mod-text { color: var(--d-text); }
+.deck-mod-icon { display: inline; width: 22px; height: 22px; vertical-align: -4px; margin-right: 4px; }
+.deck-mod-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: var(--d-text-3); }
+.deck-mod-meta:empty { display: none; }
+.deck-tag { padding: 1px 8px; border-radius: 6px; background: var(--d-panel-2); border: 1px solid var(--d-line-2); color: var(--d-text-3); font-size: 13px; line-height: 1.4; }
+.deck-tag-fractured { color: #c8b27a; border-color: #6e5f3a; }
+.deck-tag-crafted { color: #b4b4ff; border-color: #4a4a7a; }
+.deck-tag-implicit, .deck-tag-enchant { color: #c9c3b8; }
+.deck-tag-corrupted { color: #ff9a88; border-color: #7a3a30; }
+.deck-tag-not { color: #ff9a88; }
+.deck-q20 { color: var(--d-text-3); }
+.deck-hidden-reason { color: var(--d-text-3); font-style: italic; }
+.deck-expand { flex: none; width: 52px; height: var(--d-row); background: none; border: 0; color: var(--d-text-3); font-size: 18px; }
+.deck-mod-inputs { flex: none; display: flex; gap: 6px; padding: 0 8px 0 4px; }
+.deck-num { width: 82px; height: 50px; border-radius: 10px; text-align: center; font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: var(--d-bg); border: 1px solid var(--d-line-2); color: var(--d-text); -moz-appearance: textfield; }
+.deck-num::-webkit-inner-spin-button, .deck-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.deck-num::placeholder { color: var(--d-text-3); font-weight: 400; font-size: 16px; }
+.deck-mod.is-on .deck-num:not(:placeholder-shown) { border-color: var(--d-gold); color: var(--d-gold); }
+.deck-num:focus { outline: 2px solid var(--d-gold); outline-offset: 1px; }
+.deck-mod-options { padding: 0 10px; }
+.deck-mod-slider { margin: 0 16px 12px 62px; }
+.deck-reminder { padding: 0 14px 10px 62px; font-size: 14px; color: var(--d-text-3); }
+.deck-sources { padding: 2px 14px 10px 62px; font-size: 15px; color: var(--d-text-2); display: flex; flex-direction: column; gap: 4px; }
+[class^="apt-FilterModifierTiers-"] { padding: 1px 7px; border-radius: 6px; font-size: 13px; line-height: 1.4; }
+
+/* the bottom bars: presets, toggles (left), Trade and Search (right) */
+.deck-bar { flex: none; display: flex; align-items: center; gap: var(--d-gap); min-height: 64px; }
+.deck-segmented { display: flex; padding: 4px; gap: 4px; border-radius: 14px; background: var(--d-panel); border: 1px solid var(--d-line); }
+.deck-segmented button { min-height: 52px; padding: 0 18px; border-radius: 10px; font-size: 18px; font-weight: 600; color: var(--d-text-2); background: none; border: 0; }
+.deck-segmented button.is-on { background: var(--d-gold); color: #1a1408; }
+.deck-switch { min-height: 56px; display: inline-flex; align-items: center; gap: 10px; padding: 0 16px; border-radius: var(--d-radius); font-size: 18px; font-weight: 600;
+  color: var(--d-text-2); background: var(--d-panel); border: 1px solid var(--d-line-2); }
+.deck-switch-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--d-text-3); }
+.deck-switch.is-on { color: var(--d-text); border-color: var(--d-gold); }
+.deck-switch.is-on .deck-switch-dot { background: var(--d-gold); border-color: var(--d-gold); }
+.deck-switch-count { color: var(--d-text-3); font-weight: 500; }
+.deck-bar-right { justify-content: flex-end; }
+.deck-primary { min-height: 64px; min-width: 210px; padding: 0 28px; border-radius: 14px; font-size: 22px; font-weight: 700; background: var(--d-gold); color: #1a1408; border: 0; }
+.deck-primary i { margin-right: 8px; }
+.deck-primary-quiet { background: var(--d-panel-2); color: var(--d-text); border: 1px solid var(--d-line-2); min-width: 170px; }
+.deck-bar-right > div button, .deck-bar-right > button:not(.deck-primary) { min-height: 56px; padding: 0 18px !important; border-radius: var(--d-radius) !important; font-size: 18px; }
+
+/* ---- results ----------------------------------------------------------------------------------------- */
+.deck-results-idle { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; color: var(--d-text-3); font-size: 19px; }
+.deck-results-idle i { font-size: 40px; color: var(--d-line-2); }
+.deck-results-body > div { min-height: 0; }
+.deck-results-body table { font-size: 19px; }
+.deck-results-body th { font-size: 14px !important; text-transform: uppercase; letter-spacing: .06em; color: var(--d-text-3) !important; padding: 6px 0 !important; }
+.deck-results-body td { padding-top: 9px !important; padding-bottom: 9px !important; font-variant-numeric: tabular-nums; }
+.deck-results-body td:first-child span:first-child { color: var(--d-gold); font-weight: 600; }
+.table-stripped tbody tr:nth-child(odd) { background: var(--d-panel) !important; }
+.table-stripped tbody tr td:first-child { border-radius: 8px 0 0 8px; }
+.table-stripped tbody tr td:last-child { border-radius: 0 8px 8px 0; }
+.deck-results-body .text-xs { font-size: 15px !important; }
+[class^="apt-TradeListing-accountStatus"] { width: 10px !important; height: 10px !important; }
+/* the "Matched" line, online filter and links on top of the listing */
+.deck-results-body > div > .mb-2 { align-items: center; min-height: 52px; font-size: 18px; }
+.deck-results-body > div > .mb-2 button { min-height: 48px; padding: 0 12px !important; border-radius: 10px; font-size: 17px; }
+
+/* ---- item check ---------------------------------------------------------------------------------------- */
+.deck-item-check { height: 100%; overflow-y: auto; padding: 18px 20px; background: var(--d-bg); color: var(--d-text); font-size: 19px; }
+.deck-item-check > * { max-width: 900px; margin: 0 auto; }
+.deck-item-check button { min-height: 56px; border-radius: var(--d-radius); font-size: 18px; }
+
+/* APT's own controls elsewhere (settings, popovers): at least finger-sized */
+.btn { min-height: 48px; padding-left: 16px !important; padding-right: 16px !important; border-radius: 10px !important; }
+.tippy-box { font-size: 18px; }

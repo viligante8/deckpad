@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Path of Exile · DeckPad</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <nav class="rail">
+    <button data-tab="session" aria-selected="true"><i>⏱</i><b>Session</b></button>
+    <button data-tab="item"><i>◆</i><b>Item</b></button>
+    <button data-tab="economy"><i>⚖</i><b>Economy</b></button>
+    <button data-tab="character"><i>☗</i><b>Character</b></button>
+    <span class="grow"></span>
+    <div class="status" id="status"><span class="dot"></span><span id="status-text">connecting</span></div>
+  </nav>
+
+  <main>
+    <section class="tab active" data-tab="session">
+      <div class="zone" id="zone">
+        <div class="zone-main">
+          <span class="kind" id="zone-kind">–</span>
+          <h1 id="zone-name">Waiting for the game</h1>
+          <span class="zone-sub" id="zone-sub">Start Path of Exile on the gaming PC (with deckhost running there)</span>
+        </div>
+        <div class="zone-time"><b id="zone-time">–</b><span>in this zone</span></div>
+      </div>
+      <div class="run" id="run">
+        <div class="run-main">
+          <span class="label" id="run-label">Map</span>
+          <b class="big" id="run-time">–</b>
+          <span class="run-sub" id="run-sub"></span>
+        </div>
+        <div class="tiles" id="tiles"></div>
+      </div>
+      <div class="runs">
+        <div class="runs-head"><span>Recent maps</span><span id="runs-count"></span></div>
+        <div class="runs-list" id="runs"></div>
+      </div>
+    </section>
+
+    <section class="tab item-tab" data-tab="item">
+      <div class="note" id="item-note" hidden></div>
+      <div class="item-empty" id="item-empty">
+        <b>Point at an item in the game and press <span class="key">R4</span></b>
+        <span>(the upper right back button) for Awakened PoE Trade's price check, <span class="key">R5</span> for its item
+          info and map check. Ctrl+C in the game works too.</span>
+      </div>
+      <div class="apt" id="apt" hidden></div>
+    </section>
+
+    <section class="tab" data-tab="economy">
+      <div class="eco-head">
+        <div class="eco-divine"><span id="eco-unit-label">Divine Orb</span><b id="eco-divine">–</b></div>
+        <button class="league" id="league"><span>League</span><b id="league-name">–</b></button>
+      </div>
+      <div class="cats" id="cats"></div>
+      <div class="eco-list" id="eco-list"></div>
+      <div class="pager">
+        <button id="eco-prev">▲ Higher</button>
+        <span id="eco-page"></span>
+        <button id="eco-next">▼ Lower</button>
+      </div>
+    </section>
+
+    <section class="tab" data-tab="character">
+      <div class="item-empty">
+        <b>Character sheet: next</b>
+        <span>Your build from Path of Building (life, EHP, DPS, gear) and the next steps of a build guide, calculated by PoB itself on the Mac.</span>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

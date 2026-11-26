@@ -1,0 +1,22 @@
+{
+  "id": "poe",
+  "name": "Path of Exile",
+  "version": "0.1.0",
+  "description": "Awakened PoE Trade's price check on a Deck button (R4) and its item info and map check (R5), the live session (zone, map timer, maps/hour, deaths) and the economy, for PoE 1.",
+  "detect": [
+    {"process": "PathOfExile*.exe", "path": "*/Path of Exile 2/*", "variant": "poe2"},
+    {"process": "PathOfExile*.exe", "variant": "poe1"},
+    {"process": "Path of Exile", "os": "darwin", "variant": "poe1"}
+  ],
+  "tail": [
+    "%EXE_DIR%/logs/Client.txt",
+    "%EXE_DIR%/logs/LatestClient.txt",
+    "~/Library/Application Support/Path of Exile/Cache/Logs/Client.txt"
+  ],
+  "clipboard": {"match": "^(Item Class|Rarity): "},
+  "buttons": {"R4": "price", "R5": "info"},
+  "press": ["ctrl+c", "ctrl+f", "ctrl+v", "enter"],
+  "paste": true,
+  "network": ["poe.ninja", "pathofexile.com", "poeprices.info"],
+  "browse": ["poewiki.net", "poedb.tw", "poe2db.tw", "craftofexile.com", "pathofexile.com", "poecdn.com", "poe.ninja", "poeprices.info", "cloudflare.com", "jsdelivr.net", "googleapis.com", "gstatic.com", "techaro.lol"]
+}

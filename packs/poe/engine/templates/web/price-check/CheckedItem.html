@@ -1,0 +1,57 @@
+  <div v-if="show" class="deck-checked">
+    <!-- Deck: what to search on the left (name, trend or prediction, filters), what the trade site says on
+         the right (listings or bulk offers, stack value), and the Search button bottom right, under the
+         right thumb. -->
+    <div class="deck-checked-filters">
+      <div class="deck-checked-head">
+        <filter-name :filters="itemFilters" :item="item" />
+        <price-prediction v-if="showPredictedPrice" :item="item" />
+        <price-trend v-else :item="item" :filters="itemFilters" />
+      </div>
+      <filters-block
+        ref="filtersComponent"
+        :filters="itemFilters"
+        :stats="itemStats"
+        :item="item"
+        :presets="presets"
+        @preset="selectPreset"
+        @submit="doSearch = true" />
+    </div>
+    <div class="deck-checked-results">
+      <div class="deck-results-wrap">
+      <div class="deck-results-body" data-scroll-area>
+        <trade-listing
+          v-if="tradeAPI === 'trade' && doSearch"
+          ref="tradeService"
+          :filters="itemFilters"
+          :stats="itemStats"
+          :item="item"
+          @reset="resetTradeResults" />
+        <trade-bulk
+          v-if="tradeAPI === 'bulk' && doSearch"
+          ref="tradeService"
+          :filters="itemFilters"
+          :item="item"
+          @reset="resetTradeResults" />
+        <div v-if="!doSearch" class="deck-results-idle">
+          <i class="fas fa-search" />
+          <span>Set the filters, then search</span>
+        </div>
+        <stack-value :filters="itemFilters" :item="item"/>
+      </div>
+      <div class="deck-pager">
+        <button type="button" data-page="up" aria-label="Scroll up"><i class="fas fa-chevron-up" /></button>
+        <button type="button" data-page="down" aria-label="Scroll down"><i class="fas fa-chevron-down" /></button>
+      </div>
+      </div>
+      <div class="deck-bar deck-bar-right">
+        <trade-links v-if="tradeAPI === 'trade' && !doSearch" :get-link="makeTradeLink" />
+        <button v-if="!doSearch" class="deck-primary" type="button" @click="doSearch = true">
+          <i class="fas fa-search" /> {{ t('Search') }}
+        </button>
+        <button v-else class="deck-primary deck-primary-quiet" type="button" @click="tradeService && tradeService.execSearch()">
+          <i class="fas fa-redo" /> {{ t('Refresh') }}
+        </button>
+      </div>
+    </div>
+  </div>

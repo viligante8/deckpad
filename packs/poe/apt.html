@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Awakened PoE Trade · DeckPad</title>
+  <!-- Awakened PoE Trade's own UI (apt/, built by engine/), in a frame of its own so its styles stay in. -->
+  <link rel="stylesheet" href="apt/assets/apt.css">
+  <style>
+    html { font-size: 19px; }   /* APT sizes in rem: this is its scale on the Deck */
+    html, body { margin: 0; height: 100%; background: #2d3748; overflow: hidden; }
+    #app { position: relative; height: 100%; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    // The pack (app.js) starts this with startApt(host) and feeds it with check(text) and log(lines).
+    globalThis.__APT_BASE__ = new URL('apt/', location.href).href;
+    const apt = await import('./apt/apt.js');
+    let started = null;
+    window.startApt = (host) => {
+      started ??= (async () => {
+        apt.setHost(host);
+        await apt.mount(document.querySelector('#app'));
+      })();
+      return started;
+    };
+    window.check = async (text, target) => { await started; apt.itemText(text, target); };
+    window.log = async (lines) => { await started; apt.gameLog(lines); };
+    await import('./deck-touch.js'); // number pad and drag-to-scroll for touch
+    window.dispatchEvent(new Event('apt-ready'));
+  </script>
+</body>
+</html>

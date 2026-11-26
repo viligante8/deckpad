@@ -1,0 +1,29 @@
+Item Class: Maps
+Rarity: Rare
+Grim Haven
+Shaped Strand Map
+--------
+Map Tier: 16
+Item Quantity: +94% (augmented)
+Item Rarity: +49% (augmented)
+Monster Pack Size: +31% (augmented)
+--------
+Item Level: 84
+--------
+Monster Level: 83
+--------
+{ Prefix Modifier "Mirrored" (Tier: 1) }
+Monsters reflect 18% of Elemental Damage
+{ Prefix Modifier "Fleet" }
+Monsters have 30% increased Attack, Cast and Movement Speed
+{ Suffix Modifier "of Smothering" }
+Players have 60% less Recovery Rate of Life and Energy Shield
+{ Suffix Modifier "of Exposure" }
+Players have -12% to all maximum Resistances
+{ Prefix Modifier "Unstoppable" }
+Monsters cannot be slowed below base speed
+Monsters cannot be Taunted
+Monsters' Action Speed cannot be modified to below base value
+Monsters' Movement Speed cannot be modified to below base value
+--------
+Travel to this Map by using it in a personal Map Device. Maps can only be used once.
