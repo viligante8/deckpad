@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deckpad"
+dynamic = ["version"]
+description = "Turn a Steam Deck into a real USB gamepad for a Mac (Bluetooth next), with a live web test bed."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+  "Operating System :: POSIX :: Linux",
+  "Topic :: System :: Hardware :: Universal Serial Bus (USB) :: Human Interface Device (HID)",
+]
+
+[project.optional-dependencies]
+# Touchscreen and Steam Input pad readers. Preinstalled on SteamOS.
+evdev = ["evdev>=1.6"]
+
+[project.scripts]
+deckpad = "deckpad.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "deckpad.__version__" }
+
+[tool.setuptools.package-data]
+deckpad = ["web/*", "web/js/*"]
