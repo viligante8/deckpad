@@ -1,4 +1,4 @@
-"""Command line: `deckpad serve | gadget | service | dump | info`."""
+"""Command line: `deckpad serve | screen | gadget | service | install-shortcut | dump | info`."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import asyncio
 import json
 import logging
 import os
+import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -15,6 +17,9 @@ from pathlib import Path
 from . import __version__
 
 UNIT = "deckpad"
+PKG = Path(__file__).resolve().parent
+LAUNCHER = PKG.parent.parent / "bin" / "deckpad"
+DESKTOP_ENTRY = Path.home() / ".local/share/applications/deckpad.desktop"
 
 
 def _need_root() -> None:
@@ -56,6 +61,53 @@ def cmd_service(args) -> None:
         subprocess.run(["systemd-run", f"--unit={UNIT}", "--collect", "--description=DeckPad daemon",
                         f"--setenv=PYTHONPATH={src}", "--setenv=PYTHONUNBUFFERED=1",
                         sys.executable, "-m", "deckpad", "serve", *extra], check=True)
+
+
+def _daemon_up(port: int) -> bool:
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+        return True
+    except OSError:
+        return False
+
+
+def _ensure_daemon(port: int) -> None:
+    """Bring the gadget and daemon up if they aren't. Needs passwordless sudo when not root."""
+    if _daemon_up(port):
+        return
+    sudo = [] if os.geteuid() == 0 else ["sudo", "-n"]
+    for step in (["gadget", "up"], ["service", "start", "--", "--port", str(port)]):
+        r = subprocess.run([*sudo, str(LAUNCHER), *step], capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"deckpad {' '.join(step)} failed: {(r.stderr or r.stdout).strip()}", file=sys.stderr)
+            return
+
+
+def cmd_screen(args) -> None:
+    """Show the controller-mode screen full screen (launch it from Game Mode as a non-Steam game)."""
+    if not args.no_start:
+        _ensure_daemon(args.port)
+    qml = shutil.which("qml6") or shutil.which("qml")
+    if not qml:
+        sys.exit("qml6 not found (it ships with SteamOS as part of Qt 6)")
+    env = dict(os.environ)
+    # Game Mode (gamescope) hosts apps through Xwayland; Desktop Mode is a KDE Wayland session.
+    if "GAMESCOPE_WAYLAND_DISPLAY" in env or env.get("XDG_CURRENT_DESKTOP", "") != "KDE":
+        env.setdefault("QT_QPA_PLATFORM", "xcb")
+    url = f"http://127.0.0.1:{args.port}/screen.html"
+    os.execvpe(qml, [qml, str(PKG / "shell" / "screen.qml"), "--", url], env)
+
+
+def cmd_install_shortcut(args) -> None:
+    """Add DeckPad to the app menu, so Steam's "Add a Non-Steam Game" lists it."""
+    DESKTOP_ENTRY.parent.mkdir(parents=True, exist_ok=True)
+    DESKTOP_ENTRY.write_text(
+        "[Desktop Entry]\nType=Application\nName=DeckPad\n"
+        "Comment=Use the Steam Deck as a USB controller with a screen\n"
+        f"Exec={LAUNCHER} screen\nIcon=input-gaming\nCategories=Game;\nTerminal=false\n")
+    print(f"wrote {DESKTOP_ENTRY}")
+    print('Next, in Desktop Mode: Steam > Games > "Add a Non-Steam Game to My Library" > tick DeckPad.')
+    print("Then start DeckPad from your library in Game Mode.")
 
 
 def cmd_dump(args) -> None:
@@ -102,6 +154,14 @@ def main(argv: list[str] | None = None) -> None:
                    help="what drives the USB gamepad: the raw controller, or Steam Input's virtual pad")
     s.add_argument("--no-imu", action="store_true", help="don't switch on the gyro/accelerometer")
     s.set_defaults(func=cmd_serve)
+
+    c = sub.add_parser("screen", help="controller mode: show DeckPad full screen on the Deck")
+    c.add_argument("--port", type=int, default=8765)
+    c.add_argument("--no-start", action="store_true", help="don't try to start the gadget and daemon")
+    c.set_defaults(func=cmd_screen)
+
+    k = sub.add_parser("install-shortcut", help="add DeckPad to the app menu (for Steam's Add a Non-Steam Game)")
+    k.set_defaults(func=cmd_install_shortcut)
 
     g = sub.add_parser("gadget", help="USB gadget: up (device mode), down (host mode), status")
     g.add_argument("action", choices=("up", "down", "status"))

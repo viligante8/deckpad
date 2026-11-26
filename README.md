@@ -59,6 +59,50 @@ The tunnel isn't just convenience. Chrome only exposes the Gamepad API and WebHI
 secure origins, and `http://localhost` is one. It also keeps the daemon off your network:
 it listens on `127.0.0.1` only.
 
+## Controller mode (on the Deck)
+
+For everyday use the Deck runs DeckPad full screen in **Game Mode**, as a non-Steam game.
+The Deck stops being a PC and becomes a controller with a screen: the game on your
+computer gets the input over USB, and the Deck's display shows DeckPad.
+
+```bash
+./scripts/deck.sh '~/deckpad/bin/deckpad install-shortcut'
+```
+
+Then, once, in Desktop Mode: Steam → Games → *Add a Non-Steam Game to My Library* → tick
+**DeckPad**. From then on, start DeckPad from your library in Game Mode. It brings the
+USB gadget and the daemon up if they aren't running yet (this needs passwordless sudo for now).
+
+The screen has three views, switched by touch:
+
+- **Status**: whether a host is connected over USB and how many reports/s it gets, switches
+  for sending input, Steam Input remaps and the gyro, plus battery, temperatures, fan and Wi-Fi.
+- **Inputs**: a live drawing of every control.
+- **Companion**: whatever the computer sends: a web page, a grid of live stat cards, or notes.
+
+The computer pushes to the companion view over HTTP (through the SSH tunnel for now):
+
+```bash
+curl -X POST localhost:8765/api/screen -H 'Content-Type: application/json' -d '{
+  "title": "Session",
+  "cards": [{"label": "FPS", "value": 144, "sub": "1% low 118", "tone": "good"},
+            {"label": "GPU", "value": "71 °C", "tone": "warn"}],
+  "text": "Boss phase 2: dodge left, then stack."
+}'
+curl ... -d '{"url": "http://192.168.1.20:3000/map"}'   # show a web page (iframe)
+curl ... -d '{"view": "status"}'                       # switch view without changing content
+curl ... -d '{"clear": true}'                          # empty the companion view
+```
+
+Fields you leave out keep their value, and pushing content switches the Deck to the companion
+view unless you also give `view`. See [`src/deckpad/screen.py`](src/deckpad/screen.py).
+
+How it works: `deckpad screen` runs [`shell/screen.qml`](src/deckpad/shell/screen.qml) with
+SteamOS's own `qml6` (Qt 6 and QtWebEngine ship with the OS, so nothing is installed). That
+is a full-screen web view on `http://127.0.0.1:8765/screen.html`, served by the daemon.
+The UI only reacts to real touches, not to a trackpad acting as a mouse. The Steam and
+Quick Access buttons still open Steam's menus on the Deck, which is also how you quit.
+
 ## On the Deck
 
 `bin/deckpad` runs straight from a checkout, because SteamOS's root filesystem is read-only.
@@ -68,6 +112,8 @@ it listens on `127.0.0.1` only.
 | `sudo bin/deckpad gadget up` | port → device mode, create/refresh the DeckPad gadget |
 | `sudo bin/deckpad gadget down` | remove the gadget, port → host mode (docks, drives work again) |
 | `bin/deckpad gadget status` | port mode, UDC state, whether the host has configured us |
+| `bin/deckpad screen` | controller mode: DeckPad full screen (what the Game Mode shortcut runs) |
+| `bin/deckpad install-shortcut` | add DeckPad to the app menu, for Steam's *Add a Non-Steam Game* |
 | `sudo bin/deckpad serve` | run the daemon in the foreground |
 | `sudo bin/deckpad service restart [-- serve options]` | run it in the background (systemd) |
 | `bin/deckpad service logs -f` | follow its logs |
@@ -112,9 +158,11 @@ src/deckpad/
   usb.py                 configfs gadget + non-blocking /dev/hidg0 writer
   controller.py          hidraw discovery and reader
   inputs.py              touchscreen and Steam Input pad (evdev)
-  daemon.py              ties it together; WebSocket protocol for the test bed
-  server.py, websocket.py  tiny HTTP + RFC 6455 server (stdlib only)
-  web/                   the test bed page
+  daemon.py              ties it together; WebSocket protocol for the test bed and screen
+  screen.py              what the Deck's screen shows, and validation of host pushes
+  server.py, websocket.py  tiny HTTP + RFC 6455 server (stdlib only), POST /api/screen
+  shell/screen.qml       full-screen QtWebEngine window for controller mode
+  web/                   the test bed page (index.html) and the Deck's screen (screen.html)
 scripts/                 Mac-side helpers: deploy, testbed, status, ssh
 tools/                   verification: daemon smoke test, Mac USB listener, headless page snapshot
 tests/                   unit tests (python3 -m unittest discover -s tests -t .)
@@ -143,7 +191,8 @@ Hardware findings, gotchas and the detailed roadmap are in [docs/DEVELOPMENT.md]
    USB, which also carries gyro and touchpad).
 3. **Composite gadget**: USB networking (NCM) so Moonlight can stream over the same
    cable, and a touchpad/digitizer from the trackpads or touchscreen.
-4. **Toggle from Game Mode**: a Decky plugin or non-Steam shortcuts, plus a proper systemd unit.
+4. **Controller mode, continued**: companion content over the USB link instead of Wi-Fi,
+   a proper systemd unit, and a recommended Steam Input layout for the shortcut.
 
 ## Notes
 

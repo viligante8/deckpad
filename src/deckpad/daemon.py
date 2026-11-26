@@ -10,7 +10,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from . import __version__, gamepad, report, system, usb
+from . import __version__, gamepad, report, screen, system, usb
 from .controller import Controller
 from .inputs import SteamPad, Touchscreen
 from .server import make_handler
@@ -62,6 +62,8 @@ class Daemon:
         self.rates = {"controller": Rate(), "touch": Rate(), "steampad": Rate(), "usb": Rate()}
         self._last_imu_cmd = 0.0
         self._rumble_stop: asyncio.TimerHandle | None = None
+        self.screen = screen.initial()
+        self.started = time.time()
 
     # ---- inputs ---------------------------------------------------------------------------
 
@@ -124,6 +126,8 @@ class Daemon:
             "state": self._state(),
             "usb": usb.gadget_status(),
             "sources": list(SOURCES),
+            "screen": self.screen,
+            "started": self.started,
         }
 
     async def handle_client(self, ws: WebSocket) -> None:
@@ -147,6 +151,10 @@ class Daemon:
             ws.send(json.dumps({"t": "pong", "id": cmd.get("id"), "c": cmd.get("c"), "s": time.time() * 1000.0}))
         elif kind == "set":
             self._set(cmd)
+        elif kind == "log":
+            log.info("page: %s", str(cmd.get("msg", ""))[:300])
+        elif kind == "screen":
+            self.push_screen(cmd)
         elif kind == "rumble":
             self._rumble(int(cmd.get("left", 0)), int(cmd.get("right", 0)), int(cmd.get("ms", 200)))
         else:
@@ -166,6 +174,13 @@ class Daemon:
             self.imu = bool(cmd["imu"])
             self.controller.send_feature(report.imu_command(self.imu))
         self._broadcast({"t": "state", "state": self._state()})
+
+    def push_screen(self, cmd: dict) -> dict:
+        """Update what the Deck's screen shows (see deckpad.screen). Raises ValueError."""
+        cmd = {k: v for k, v in cmd.items() if k != "t"}
+        self.screen = screen.apply(self.screen, cmd)
+        self._broadcast({"t": "screen", "screen": self.screen})
+        return self.screen
 
     def _rumble(self, left: int, right: int, ms: int) -> None:
         if self._rumble_stop:
@@ -204,7 +219,7 @@ class Daemon:
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, stop.set)
 
-        server = await asyncio.start_server(make_handler(self.handle_client, self.info),
+        server = await asyncio.start_server(make_handler(self.handle_client, self.info, {"/api/screen": self.push_screen}),
                                             self.opts.host, self.opts.port)
         log.info("DeckPad %s test bed on http://%s:%d", __version__, self.opts.host, self.opts.port)
         tasks = [asyncio.create_task(c) for c in (

@@ -1,0 +1,87 @@
+/* The Deck's own screen in controller mode: 1280×800, touch only, read at arm's length. */
+
+.screen-app {
+  height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+  font-size: 16px; cursor: none; user-select: none; -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.screen-app button { cursor: none; }
+
+.sbar { display: flex; align-items: center; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--line); flex: none; }
+.sbar .brand h1 { font-size: 20px; }
+.sbar .brand svg { width: 30px; height: 30px; }
+.sbar .pill { font-size: 15px; padding: 6px 14px; }
+.sbar .grow { flex: 1; }
+.sbar-stat { color: var(--text-2); font-size: 17px; font-variant-numeric: tabular-nums; }
+
+.views { flex: 1; min-height: 0; position: relative; }
+.view { position: absolute; inset: 0; padding: 20px 24px; display: none; flex-direction: column; gap: 16px; overflow: hidden; }
+.view.active { display: flex; }
+
+/* status */
+.hero {
+  display: flex; align-items: center; gap: 22px; padding: 22px 26px; border-radius: 18px;
+  background: var(--panel); border: 1px solid var(--line);
+}
+.hero-dot { width: 22px; height: 22px; border-radius: 50%; background: var(--bad); flex: none; box-shadow: 0 0 0 6px color-mix(in srgb, var(--bad) 20%, transparent); }
+.hero[data-state=good] .hero-dot { background: var(--good); box-shadow: 0 0 0 6px color-mix(in srgb, var(--good) 20%, transparent); }
+.hero[data-state=warn] .hero-dot { background: var(--warn); box-shadow: 0 0 0 6px color-mix(in srgb, var(--warn) 20%, transparent); }
+.hero-text { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.hero-text b { font-size: 32px; font-weight: 600; letter-spacing: -.01em; }
+.hero-text span { color: var(--text-2); font-size: 17px; }
+.hero-rate { display: flex; flex-direction: column; align-items: flex-end; }
+.hero-rate b { font-size: 40px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hero-rate span { color: var(--text-3); font-size: 14px; }
+
+.controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.toggle {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
+  padding: 16px 18px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line-2); min-height: 84px;
+}
+.toggle b { font-size: 19px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.toggle b::before { content: ""; width: 34px; height: 20px; border-radius: 10px; background: var(--line-2); flex: none;
+  background-image: radial-gradient(circle at 10px 10px, #fff 7px, transparent 7.5px); }
+.toggle[aria-pressed=true] b::before { background-color: var(--accent); background-image: radial-gradient(circle at 24px 10px, #fff 7px, transparent 7.5px); }
+.toggle span { color: var(--text-3); font-size: 14px; }
+.toggle:active { transform: scale(.98); }
+
+.stiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; display: flex; flex-direction: column; min-width: 0; }
+.stile .tl { color: var(--text-3); font-size: 14px; }
+.stile b { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stile .ts { color: var(--text-3); font-size: 14px; min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* inputs */
+.s-deck { flex: 1; min-height: 0; position: relative; }
+.s-deck svg.deck { position: absolute; inset: 0; width: 100%; height: 100%; }
+.s-pressed { margin: 0; color: var(--text-2); font-size: 17px; text-align: center; min-height: 1.5em; }
+
+/* companion */
+.companion { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+.ctop { display: flex; flex-direction: column; gap: 14px; flex: none; }
+.ctop.empty { flex: 1; }
+.ctop:empty { display: none; }
+.companion h2 { font-size: 28px; color: var(--text); text-transform: none; letter-spacing: -.01em; }
+.companion iframe { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 14px; background: #fff; }
+.companion .ctext { font-size: 22px; line-height: 1.45; white-space: pre-wrap; margin: 0; color: var(--text); overflow: hidden; }
+.companion .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; align-content: start; }
+.ccard { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; min-width: 0; }
+.ccard .tl { color: var(--text-3); font-size: 15px; }
+.ccard b { font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ccard .ts { color: var(--text-2); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ccard[data-tone=good] { border-color: color-mix(in srgb, var(--good) 60%, var(--line)); }
+.ccard[data-tone=good] b { color: var(--good); }
+.ccard[data-tone=warn] { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
+.ccard[data-tone=warn] b { color: var(--warn); }
+.ccard[data-tone=bad] { border-color: color-mix(in srgb, var(--bad) 60%, var(--line)); }
+.ccard[data-tone=bad] b { color: var(--bad); }
+.cempty { margin: auto; max-width: 760px; text-align: center; color: var(--text-2); font-size: 18px; line-height: 1.5; }
+.cempty b { display: block; color: var(--text); font-size: 26px; margin-bottom: 10px; }
+.cempty code { display: block; margin-top: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font-size: 14px; color: var(--text-2); text-align: left; white-space: pre-wrap; }
+
+/* tab bar */
+.tabbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 24px 14px; border-top: 1px solid var(--line); flex: none; }
+.tabbar button { height: 54px; border-radius: 12px; background: none; border: 1px solid transparent; font-size: 18px; color: var(--text-2); }
+.tabbar button[aria-selected=true] { background: var(--panel-2); border-color: var(--line-2); color: var(--text); }
+.tabbar button[aria-selected=true] b { box-shadow: inset 0 -3px 0 var(--accent); padding-bottom: 4px; }
+.tabbar button:active { transform: none; }

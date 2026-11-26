@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>DeckPad</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="screen.css">
+  <script type="module" src="js/screen.js"></script>
+</head>
+<body class="screen-app">
+  <header class="sbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="9" width="28" height="14" rx="6"/><rect class="scr" x="11" y="12" width="10" height="8" rx="1"/></svg>
+      <h1>DeckPad</h1>
+    </div>
+    <span class="pill" id="s-link" data-state="warn"><i></i><span>starting…</span></span>
+    <span class="grow"></span>
+    <span class="sbar-stat" id="s-batt">–</span>
+    <time class="sbar-stat" id="s-clock"></time>
+  </header>
+
+  <main class="views">
+    <section class="view" data-view="status">
+      <div class="hero" id="hero" data-state="bad">
+        <div class="hero-dot"></div>
+        <div class="hero-text">
+          <b id="hero-title">Not connected</b>
+          <span id="hero-sub">–</span>
+        </div>
+        <div class="hero-rate"><b id="hero-rate">–</b><span>reports/s</span></div>
+      </div>
+      <div class="controls">
+        <button class="toggle" id="t-bridge" aria-pressed="false"><b>Send to host</b><span>input goes over USB</span></button>
+        <button class="toggle" id="t-source" aria-pressed="false"><b>Steam Input remaps</b><span>off: raw controller, every button</span></button>
+        <button class="toggle" id="t-imu" aria-pressed="false"><b>Gyro</b><span>keep the IMU on</span></button>
+      </div>
+      <div class="stiles" id="s-tiles"></div>
+    </section>
+
+    <section class="view" data-view="inputs">
+      <div id="s-deck" class="s-deck"></div>
+      <p class="s-pressed mono" id="s-pressed">–</p>
+    </section>
+
+    <section class="view" data-view="companion">
+      <div class="companion" id="companion"></div>
+    </section>
+  </main>
+
+  <nav class="tabbar" role="tablist">
+    <button role="tab" data-view="status"><b>Status</b></button>
+    <button role="tab" data-view="inputs"><b>Inputs</b></button>
+    <button role="tab" data-view="companion"><b>Companion</b></button>
+  </nav>
+</body>
+</html>

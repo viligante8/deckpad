@@ -26,4 +26,4 @@ deckpad = "deckpad.__main__:main"
 version = { attr = "deckpad.__version__" }
 
 [tool.setuptools.package-data]
-deckpad = ["web/*", "web/js/*"]
+deckpad = ["web/*", "web/js/*", "shell/*"]

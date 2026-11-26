@@ -26,6 +26,8 @@ TYPES = {
 }
 
 WsHandler = Callable[[WebSocket], Awaitable[None]]
+PostHandler = Callable[[dict], dict]
+MAX_BODY = 64 * 1024
 
 
 async def _respond(writer: asyncio.StreamWriter, status: str, body: bytes = b"",
@@ -46,7 +48,41 @@ def _static(path: str) -> Path | None:
     return target if target.is_file() else None
 
 
-def make_handler(on_ws: WsHandler, info: Callable[[], dict]):
+def _same_origin(headers: dict) -> bool:
+    """Requests without an Origin (curl, scripts) are fine; browsers must come from our own page."""
+    origin = headers.get("origin")
+    return not origin or urlsplit(origin).netloc == headers.get("host")
+
+
+async def _post_json(reader, writer, headers: dict, handler: PostHandler) -> None:
+    # Requiring application/json forces a CORS preflight in browsers, which we never answer,
+    # so other web pages can't push to the Deck through the tunnel.
+    if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json" or not _same_origin(headers):
+        await _respond(writer, "403 Forbidden", b"send Content-Type: application/json, same origin only\n")
+        return
+    try:
+        length = int(headers.get("content-length", ""))
+    except ValueError:
+        await _respond(writer, "411 Length Required", b"Content-Length required\n")
+        return
+    if not 0 <= length <= MAX_BODY:
+        await _respond(writer, "413 Content Too Large", b"body too large\n")
+        return
+    try:
+        raw = await asyncio.wait_for(reader.readexactly(length), timeout=10)
+    except (asyncio.TimeoutError, asyncio.IncompleteReadError):
+        return
+    try:
+        result = handler(json.loads(raw))
+    except (ValueError, TypeError) as e:
+        await _respond(writer, "400 Bad Request", json.dumps({"error": str(e)}).encode() + b"\n", TYPES[".json"])
+        return
+    await _respond(writer, "200 OK", json.dumps(result).encode() + b"\n", TYPES[".json"])
+
+
+def make_handler(on_ws: WsHandler, info: Callable[[], dict], posts: dict[str, PostHandler] | None = None):
+    posts = posts or {}
+
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         sock = writer.get_extra_info("socket")
         if sock is not None:
@@ -73,8 +109,10 @@ def make_handler(on_ws: WsHandler, info: Callable[[], dict]):
             if path == "/ws":
                 await _websocket(reader, writer, headers, on_ws)
                 return
-            if method != "GET":
-                await _respond(writer, "405 Method Not Allowed", b"GET only\n")
+            if method == "POST" and path in posts:
+                await _post_json(reader, writer, headers, posts[path])
+            elif method != "GET":
+                await _respond(writer, "405 Method Not Allowed", b"method not allowed\n")
             elif path == "/api/info":
                 await _respond(writer, "200 OK", json.dumps(info(), indent=2).encode(), TYPES[".json"])
             elif (f := _static(path)) is not None:
@@ -97,9 +135,8 @@ async def _websocket(reader, writer, headers: dict, on_ws: WsHandler) -> None:
         return
     # Browsers don't apply CORS to WebSockets, so any web page could otherwise drive the Deck
     # (rumble, bridge on/off) through a tunnel on localhost. Only accept our own page.
-    origin = headers.get("origin")
-    if origin and urlsplit(origin).netloc != headers.get("host"):
-        log.warning("rejected WebSocket from origin %s", origin)
+    if not _same_origin(headers):
+        log.warning("rejected WebSocket from origin %s", headers.get("origin"))
         await _respond(writer, "403 Forbidden", b"cross-origin WebSocket refused\n")
         return
     writer.write(
