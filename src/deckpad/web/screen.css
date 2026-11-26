@@ -33,7 +33,8 @@
 .hero-rate b { font-size: 40px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .hero-rate span { color: var(--text-3); font-size: 14px; }
 
-.controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.toggle[aria-busy=true] { opacity: .5; }
 .toggle {
   display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
   padding: 16px 18px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line-2); min-height: 84px;

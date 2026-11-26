@@ -9,7 +9,8 @@ The screen app (`deckpad screen`) renders `web/screen.html`, which has three vie
 
 The host pushes with ``POST /api/screen`` (JSON) or a ``{"t": "screen", ...}`` WebSocket
 command. Fields not given keep their value; ``"clear": true`` empties the companion view.
-Pushing companion content switches to the companion view unless ``"view"`` says otherwise.
+Pushing companion content switches to the companion view unless ``"view"`` says otherwise
+or ``"focus": false`` (what a helper that refreshes every few seconds sends after its first push).
 """
 
 from __future__ import annotations
@@ -93,6 +94,6 @@ def apply(state: dict, cmd: dict) -> dict:
         if cmd["view"] not in VIEWS:
             raise ValueError(f"view must be one of {VIEWS}")
         view = cmd["view"]
-    elif pushed:
+    elif pushed and cmd.get("focus", True) is not False:
         view = "companion"
     return {"view": view, "companion": companion, "rev": state["rev"] + 1}

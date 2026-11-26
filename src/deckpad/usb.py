@@ -1,9 +1,10 @@
-"""USB device mode: the configfs HID gadget and the writer that feeds it.
+"""USB device mode: the configfs gadget and the writer that feeds its HID function.
 
 The Deck's USB-C port is a dwc3 dual-role controller. With the BIOS option
 "USB Dual Role Device" set to DRD, debugfs can flip it between host and device
 mode at runtime. In device mode a configfs gadget makes the Mac enumerate the Deck
-as a real USB HID gamepad.
+as a composite USB device: a real HID gamepad plus, optionally, a CDC-NCM network
+adapter (macOS lists it as the "DeckPad" network port; see deckpad.usbnet).
 
 Everything here needs root.
 """
@@ -27,6 +28,13 @@ GADGET = Path("/sys/kernel/config/usb_gadget/deckpad")
 CONFIGFS = Path("/sys/kernel/config")
 DEBUGFS = Path("/sys/kernel/debug")
 HID_DEVICE = "/dev/hidg0"
+
+# The USB network link. Fixed MACs (locally administered) keep the interface names stable
+# on both sides, so the Mac remembers its "DeckPad" network service.
+NET_FUNCTION = "ncm.usb0"
+NET_IFNAME_PATTERN = "deckpad%d"  # the kernel picks the number: deckpad0
+NET_DEV_ADDR = "02:de:c4:00:00:01"   # the Deck's end
+NET_HOST_ADDR = "02:de:c4:00:00:02"  # the Mac's end
 
 
 def _mode_file() -> Path:
@@ -69,36 +77,48 @@ def _remove_gadget() -> None:
         _write(g / "UDC", "")
     except OSError:
         pass
-    for link in (g / "configs/c.1").glob("hid.*"):
+    for link in (g / "configs/c.1").glob("*.usb*"):
         link.unlink()
-    for d in ("configs/c.1/strings/0x409", "configs/c.1", "functions/hid.usb0", "strings/0x409", ""):
+    for d in ("configs/c.1/strings/0x409", "configs/c.1", "functions/hid.usb0", f"functions/{NET_FUNCTION}",
+              "strings/0x409", ""):
         try:
             (g / d).rmdir()
         except FileNotFoundError:
             pass
 
 
-def gadget_is_current() -> bool:
-    """True if the existing gadget uses this version's report descriptor."""
+def _descriptor_current() -> bool:
     try:
         return (GADGET / "functions/hid.usb0/report_desc").read_bytes() == gamepad.DESCRIPTOR
     except OSError:
         return False
 
 
-def gadget_up() -> str:
-    """Switch the port to device mode and create (or refresh) the DeckPad HID gadget."""
+def _has_net() -> bool:
+    return (GADGET / "configs/c.1" / NET_FUNCTION).exists()
+
+
+def gadget_is_current(net: bool = True) -> bool:
+    """True if the existing gadget has this version's report descriptor and the wanted functions."""
+    return _descriptor_current() and _has_net() == net
+
+
+def gadget_up(net: bool = True) -> str:
+    """Switch the port to device mode and create (or refresh) the DeckPad gadget.
+
+    With `net`, the gadget also carries the USB network adapter.
+    """
     set_port_mode("device")
     time.sleep(1)
     subprocess.run(["modprobe", "libcomposite"], check=True)
     _ensure_mounted(CONFIGFS, "configfs")
 
     if GADGET.exists():
-        if gadget_is_current():
+        if gadget_is_current(net):
             if not (GADGET / "UDC").read_text().strip():
                 _write(GADGET / "UDC", UDC)
             return "gadget already up"
-        log.info("gadget descriptor is outdated, recreating it")
+        log.info("gadget is outdated, recreating it")
         _remove_gadget()
 
     g = GADGET
@@ -107,6 +127,11 @@ def gadget_up() -> str:
     _write(g / "idProduct", f"0x{gamepad.PRODUCT_ID:04x}")
     _write(g / "bcdDevice", f"0x{gamepad.VERSION:04x}")
     _write(g / "bcdUSB", "0x0200")
+    if net:
+        # Several functions: say so with an Interface Association Descriptor (Misc / Common / IAD).
+        _write(g / "bDeviceClass", "0xEF")
+        _write(g / "bDeviceSubClass", "0x02")
+        _write(g / "bDeviceProtocol", "0x01")
     (g / "strings/0x409").mkdir(parents=True)
     _write(g / "strings/0x409/serialnumber", "DeckPad0001")
     _write(g / "strings/0x409/manufacturer", "Steam Deck (DIY)")
@@ -121,8 +146,24 @@ def gadget_up() -> str:
     _write(fn / "report_length", str(gamepad.REPORT_LENGTH))
     _write(fn / "report_desc", gamepad.DESCRIPTOR)
     (g / "configs/c.1/hid.usb0").symlink_to(fn)
+    if net:
+        nf = g / "functions" / NET_FUNCTION
+        nf.mkdir()
+        _write(nf / "dev_addr", NET_DEV_ADDR)
+        _write(nf / "host_addr", NET_HOST_ADDR)
+        _write(nf / "ifname", NET_IFNAME_PATTERN)
+        (g / "configs/c.1" / NET_FUNCTION).symlink_to(nf)
     _write(g / "UDC", UDC)
-    return "gadget up"
+    return "gadget up" + (" (gamepad + network)" if net else " (gamepad)")
+
+
+def net_ifname() -> str | None:
+    """The Deck's network interface for the USB link (None without a network function)."""
+    try:
+        name = (GADGET / "functions" / NET_FUNCTION / "ifname").read_text().strip()
+    except OSError:
+        return None
+    return name if name and "%" not in name and not name.startswith("(") else None
 
 
 def gadget_down() -> str:
@@ -147,8 +188,9 @@ def gadget_status() -> dict:
         "port_mode": port_mode(),
         "state": read(udc / "state"),          # 'configured' once the Mac has enumerated us
         "speed": read(udc / "current_speed"),
-        "gadget": GADGET.exists(),
-        "descriptor_current": gadget_is_current(),
+        "gadget": GADGET.exists() and bool(read(GADGET / "UDC")),
+        "descriptor_current": _descriptor_current(),
+        "network": _has_net(),
         "hid_device": os.path.exists(HID_DEVICE),
     }
 

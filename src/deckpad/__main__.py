@@ -1,4 +1,5 @@
-"""Command line: `deckpad serve | screen | gadget | service | install-shortcut | dump | info`."""
+"""Command line. On the Deck: serve, screen, install, service, gadget, install-shortcut, dump, info.
+On the Mac: mapping (Moonlight/SDL setup) and companion (live Mac stats on the Deck's screen)."""
 
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ def cmd_serve(args) -> None:
     from .daemon import Daemon, Options
 
     opts = Options(host=args.host, port=args.port, bridge=not args.no_bridge, source=args.source,
-                   imu=not args.no_imu)
+                   imu=not args.no_imu, gadget=not args.no_gadget, net=not args.no_usb_net)
     asyncio.run(Daemon(opts).run())
 
 
@@ -46,21 +47,13 @@ def cmd_gadget(args) -> None:
 
 
 def cmd_service(args) -> None:
-    """Run the daemon as a transient systemd unit (logs: journalctl -u deckpad)."""
+    """Control the installed daemon (`deckpad install`). start/stop/restart work without sudo."""
     if args.action == "logs":
         os.execvp("journalctl", ["journalctl", "-u", UNIT, "-n", "100", "--no-pager", *(["-f"] if args.follow else [])])
     if args.action == "status":
         os.execvp("systemctl", ["systemctl", "status", UNIT, "--no-pager"])
-    _need_root()
-    if args.action in ("stop", "restart"):
-        subprocess.run(["systemctl", "stop", UNIT], stderr=subprocess.DEVNULL)
-        subprocess.run(["systemctl", "reset-failed", UNIT], stderr=subprocess.DEVNULL)
-    if args.action in ("start", "restart"):
-        src = Path(__file__).resolve().parent.parent
-        extra = args.serve_args[1:] if args.serve_args[:1] == ["--"] else args.serve_args
-        subprocess.run(["systemd-run", f"--unit={UNIT}", "--collect", "--description=DeckPad daemon",
-                        f"--setenv=PYTHONPATH={src}", "--setenv=PYTHONUNBUFFERED=1",
-                        sys.executable, "-m", "deckpad", "serve", *extra], check=True)
+    # As deck, the polkit rule from `deckpad install` allows exactly these three verbs.
+    sys.exit(subprocess.run(["systemctl", "--no-ask-password", args.action, f"{UNIT}.service"]).returncode)
 
 
 def _daemon_up(port: int) -> bool:
@@ -72,15 +65,13 @@ def _daemon_up(port: int) -> bool:
 
 
 def _ensure_daemon(port: int) -> None:
-    """Bring the gadget and daemon up if they aren't. Needs passwordless sudo when not root."""
+    """Start the installed daemon if it isn't running. No sudo: polkit allows this one unit."""
     if _daemon_up(port):
         return
-    sudo = [] if os.geteuid() == 0 else ["sudo", "-n"]
-    for step in (["gadget", "up"], ["service", "start", "--", "--port", str(port)]):
-        r = subprocess.run([*sudo, str(LAUNCHER), *step], capture_output=True, text=True)
-        if r.returncode != 0:
-            print(f"deckpad {' '.join(step)} failed: {(r.stderr or r.stdout).strip()}", file=sys.stderr)
-            return
+    r = subprocess.run(["systemctl", "--no-ask-password", "start", f"{UNIT}.service"], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"could not start the daemon ({r.stderr.strip()}); is DeckPad installed? "
+              "Run: sudo deckpad install", file=sys.stderr)
 
 
 def cmd_screen(args) -> None:
@@ -98,13 +89,37 @@ def cmd_screen(args) -> None:
     os.execvpe(qml, [qml, str(PKG / "shell" / "screen.qml"), "--", url], env)
 
 
+def cmd_install(args) -> None:
+    from . import install
+
+    if args.check:
+        print(json.dumps(install.check(), indent=2))
+        return
+    _need_root()
+    if args.uninstall:
+        print("\n".join(install.uninstall()))
+        return
+    source = (Path(args.source) / "src" / "deckpad") if args.source else PKG
+    if source.resolve() != PKG and not os.environ.get("DECKPAD_INSTALLER"):
+        # Let the build being installed do the installing, so new install steps apply right away.
+        # (No new trust: installing that build as root is what this command does anyway.)
+        env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(source.resolve().parent), "PYTHONDONTWRITEBYTECODE": "1",
+               "DECKPAD_INSTALLER": "1", **({"SUDO_USER": os.environ["SUDO_USER"]} if "SUDO_USER" in os.environ else {})}
+        os.execve(sys.executable, [sys.executable, "-m", "deckpad", *sys.argv[1:]], env)
+    user = args.user or os.environ.get("SUDO_USER") or "deck"
+    print("\n".join(install.install(source.resolve(), user, dev=args.dev, start=not args.no_start)))
+
+
 def cmd_install_shortcut(args) -> None:
     """Add DeckPad to the app menu, so Steam's "Add a Non-Steam Game" lists it."""
+    from .install import LAUNCHER as INSTALLED
+
+    launcher = INSTALLED if INSTALLED.is_file() else LAUNCHER
     DESKTOP_ENTRY.parent.mkdir(parents=True, exist_ok=True)
     DESKTOP_ENTRY.write_text(
         "[Desktop Entry]\nType=Application\nName=DeckPad\n"
         "Comment=Use the Steam Deck as a USB controller with a screen\n"
-        f"Exec={LAUNCHER} screen\nIcon=input-gaming\nCategories=Game;\nTerminal=false\n")
+        f"Exec={launcher} screen\nIcon=input-gaming\nCategories=Game;\nTerminal=false\n")
     print(f"wrote {DESKTOP_ENTRY}")
     print('Next, in Desktop Mode: Steam > Games > "Add a Non-Steam Game to My Library" > tick DeckPad.')
     print("Then start DeckPad from your library in Game Mode.")
@@ -132,6 +147,31 @@ def cmd_dump(args) -> None:
         last = (s.buttons, s.left_trigger, s.right_trigger)
 
 
+def cmd_mapping(args) -> None:
+    """Print DeckPad's SDL mapping, or install it into Moonlight (macOS)."""
+    from . import gamepad
+
+    if args.moonlight:
+        from . import moonlight
+
+        try:
+            print(moonlight.install())
+        except RuntimeError as e:
+            sys.exit(str(e))
+        return
+    print(gamepad.sdl_mapping())
+
+
+def cmd_companion(args) -> None:
+    from . import companion
+
+    urls = (args.url,) if args.url else companion.DEFAULT_URLS
+    try:
+        companion.run(urls, interval=args.interval, once=args.once, focus=not args.no_focus)
+    except KeyboardInterrupt:
+        pass
+
+
 def cmd_info(args) -> None:
     from . import gamepad, system, usb
     from .controller import find_hidraw
@@ -153,12 +193,24 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--source", choices=("deck", "steam"), default="deck",
                    help="what drives the USB gamepad: the raw controller, or Steam Input's virtual pad")
     s.add_argument("--no-imu", action="store_true", help="don't switch on the gyro/accelerometer")
+    s.add_argument("--no-gadget", action="store_true", help="don't bring the USB gadget up at start")
+    s.add_argument("--no-usb-net", action="store_true", help="no USB network link (gamepad only)")
     s.set_defaults(func=cmd_serve)
 
     c = sub.add_parser("screen", help="controller mode: show DeckPad full screen on the Deck")
     c.add_argument("--port", type=int, default=8765)
     c.add_argument("--no-start", action="store_true", help="don't try to start the gadget and daemon")
     c.set_defaults(func=cmd_screen)
+
+    n = sub.add_parser("install", help="install on the Deck: daemon at boot, no sudo needed to use it (root)")
+    n.add_argument("--dev", action="store_true",
+                   help="also allow `sudo deckpad install --dev --from ~/deckpad` without a password (deploys)")
+    n.add_argument("--from", dest="source", metavar="DIR", help="install from this checkout (default: this one)")
+    n.add_argument("--user", help="who may control the daemon (default: the sudo user, else deck)")
+    n.add_argument("--no-start", action="store_true", help="install and enable, but don't (re)start now")
+    n.add_argument("--check", action="store_true", help="show what's installed (no root needed)")
+    n.add_argument("--uninstall", action="store_true", help="remove everything install added")
+    n.set_defaults(func=cmd_install)
 
     k = sub.add_parser("install-shortcut", help="add DeckPad to the app menu (for Steam's Add a Non-Steam Game)")
     k.set_defaults(func=cmd_install_shortcut)
@@ -167,16 +219,26 @@ def main(argv: list[str] | None = None) -> None:
     g.add_argument("action", choices=("up", "down", "status"))
     g.set_defaults(func=cmd_gadget)
 
-    v = sub.add_parser("service", help="run the daemon in the background with systemd")
+    v = sub.add_parser("service", help="control the installed daemon (systemd unit deckpad)")
     v.add_argument("action", choices=("start", "stop", "restart", "status", "logs"))
     v.add_argument("-f", "--follow", action="store_true", help="with logs: keep following")
-    v.add_argument("serve_args", nargs=argparse.REMAINDER, help="after --: extra options for serve")
     v.set_defaults(func=cmd_service)
 
     d = sub.add_parser("dump", help="print decoded controller reports")
     d.add_argument("--seconds", type=float, default=10)
     d.add_argument("--all", action="store_true", help="print every report, not only changes")
     d.set_defaults(func=cmd_dump)
+
+    m = sub.add_parser("mapping", help="on the Mac: DeckPad's SDL gamepad mapping (Moonlight, SDL games on macOS)")
+    m.add_argument("--moonlight", action="store_true", help="add it to Moonlight's settings (macOS; quit Moonlight first)")
+    m.set_defaults(func=cmd_mapping)
+
+    o = sub.add_parser("companion", help="on the Mac: push live Mac stats to the Deck's companion view")
+    o.add_argument("--url", help="daemon URL (default: the USB link, then an SSH tunnel on localhost)")
+    o.add_argument("--interval", type=float, default=2.0, help="seconds between updates")
+    o.add_argument("--once", action="store_true", help="push once and exit")
+    o.add_argument("--no-focus", action="store_true", help="don't switch the Deck to the companion view")
+    o.set_defaults(func=cmd_companion)
 
     i = sub.add_parser("info", help="print devices, USB state and system readings as JSON")
     i.set_defaults(func=cmd_info)

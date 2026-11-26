@@ -7,32 +7,44 @@ The README covers what the project is and how to use it.
 ## Goals and principles
 
 - Plug the Steam Deck into the MacBook with a USB-C cable and have the Mac see it as a
-  **real gamepad**. Later: the same over Bluetooth LE, a touchpad, and a USB network link
-  for Moonlight over the same cable. Toggle it from Game Mode.
+  **real gamepad**. Later: the same over Bluetooth LE, and a touchpad. Toggle it from Game Mode.
+- **Offline: USB (later Bluetooth) only.** No Wi-Fi, no internet, no other dependency, at
+  runtime or for development. The cable carries a network link (NCM) for everything that
+  isn't the gamepad.
+- **Moonlight first, then Steam.** On the Mac the gamepad is mostly used by Moonlight
+  (streaming from a gaming PC), which is SDL-based and ignores devices SDL has no mapping for.
+  Native Mac games (Apple's GameController framework) are low priority.
 - **The host sees a genuine HID device** (USB gadget now, a BLE HID peripheral later), with
   no host-side drivers. Streaming input over the network to a virtual device on the host is
-  explicitly *not* the goal. The Wi-Fi/WebSocket path exists only for the test bed.
+  explicitly *not* the goal. The network link exists only for the screen, the test bed and development.
 - **This is real software for GitHub** (private at first): package layout, tests, README,
   no throwaway scripts.
 - Commits and PRs carry **no co-author or tool attribution lines** (no trailers).
 
 ## Workflow
 
-- Typing on the Deck is impractical. Drive everything from the Mac over SSH, and only
-  ask for hands on the Deck for physical things: BIOS, cables, waking it, pressing buttons.
-- Never ask for or store the Deck's sudo password. Root goes through the temporary sudoers rule below.
+- Typing on the Deck is impractical. Drive everything from the Mac over SSH **on the cable link**
+  (`deck@192.168.77.1`; the scripts default to it), and only ask for hands on the Deck for physical
+  things: BIOS, cables, waking it, pressing buttons.
+- Never ask for or store the Deck's sudo password. Root for deploys goes through the one narrow
+  sudoers rule below; anything else that needs root means asking the owner to run it with `./scripts/deck.sh -t 'sudo ...'`.
 - Run tests on the Mac: `PYTHONPATH=src python3 -m unittest discover -s tests -t .`
   (the Mac has no pytest; CI runs the same on Linux, Python 3.11–3.14).
-- Try changes on the Deck: `./scripts/deploy.sh`, then `./scripts/deck.sh 'sudo ~/deckpad/bin/deckpad service restart'`.
-  The web files are read on every request, so page-only changes need no restart.
-- Full test bed: `./scripts/testbed.sh` (deploy, gadget up, daemon restart, SSH tunnel, opens Chrome on localhost:8765).
-- Controller mode loop: DeckPad stays open on the Deck in Game Mode. `./scripts/deploy.sh` plus a daemon restart
+- Try changes on the Deck: `./scripts/deploy.sh` (copies to `~/deckpad`, installs to `/home/.deckpad`,
+  restarts the daemon). The installed web files are read on every request, but they're a copy:
+  page changes need a deploy too.
+- Full test bed: `./scripts/testbed.sh` (deploy, SSH tunnel over the cable, opens Chrome on localhost:8765).
+- Controller mode loop: DeckPad stays open on the Deck in Game Mode. A deploy restarts the daemon, which
   makes the screen page reload itself (it reloads when the daemon's `started` time changes). Changes to
   `shell/screen.qml` need the app closed and relaunched.
 - See the Deck's screen from the Mac: Game Mode `./scripts/deck.sh 'XDG_RUNTIME_DIR=/run/user/1000 gamescopectl screenshot /tmp/s.png'`,
   Desktop Mode `spectacle -b -n -f -o /tmp/s.png` (with `WAYLAND_DISPLAY=wayland-0` as well), then `scp` it back.
-- Push test content to the Deck's screen: `curl -X POST localhost:8765/api/screen -H 'Content-Type: application/json' -d '{...}'`
-  (through the tunnel). The screen page logs ignored clicks to the daemon log as `page: ...`.
+- Push test content to the Deck's screen: `curl -X POST 192.168.77.1:8765/api/screen -H 'Content-Type: application/json' -d '{...}'`,
+  or `bin/deckpad companion` for live Mac stats. The screen page logs ignored clicks to the daemon log as `page: ...`.
+- Check what Moonlight sees without starting a stream: load its bundled SDL with ctypes
+  (`/Applications/Moonlight.app/Contents/Frameworks/libSDL2.dylib`, sdl2-compat on SDL3) and ask
+  `SDL_IsGameController` / `SDL_GameControllerMappingForDeviceIndex`. Moonlight's own log goes to `/tmp/Moonlight-*.log`
+  ("Loaded saved user mapping: ...").
 
 ## Dev setup (verified 2026-11-25)
 
@@ -40,27 +52,29 @@ The README covers what the project is and how to use it.
 |---|---|
 | Deck BIOS | `USB Dual Role Device` = **DRD** (Vol+ & Power → Setup Utility → Advanced → USB Configuration). |
 | SteamOS | 3.9.5, build 20261023.100, kernel `7.2.7-valve2-2-neptune-72`. LCD model (RTL8822CE Wi-Fi, BT USB `13d3:3553`). |
-| Network | Deck `192.168.254.25` (DHCP, also `steamdeck.local`), Mac `192.168.254.29`. Scripts default to the Deck IP; override with `DECK_HOST`. |
-| SSH | system `sshd` on port 22, key `~/.ssh/steamdeck` (ed25519), user `deck`. Override with `DECK_KEY`. |
-| sudo | **Temporary** NOPASSWD-ALL rule for `deck` in `/etc/sudoers.d/` (the `zz-*-temp` file). TODO: narrow it (roadmap). |
-| Code on Deck | `~/deckpad/{bin,src}` (via `scripts/deploy.sh`). The old `~/usbpad/` shell scripts are obsolete and can be deleted. |
-| Gadget | Not persistent: gone after a reboot. `sudo ~/deckpad/bin/deckpad gadget up` (or `scripts/testbed.sh`). |
-| Daemon | Transient systemd unit `deckpad` (`deckpad service restart`), on 127.0.0.1:8765. Gone after a reboot. |
-| Controller mode | Non-Steam game "DeckPad" in Steam (added from `~/.local/share/applications/deckpad.desktop`), runs `~/deckpad/bin/deckpad screen`. No custom Steam Input layout yet, so Steam's default applies. |
+| Network | **The cable link**: Deck `192.168.77.1` (`deckpad0`), Mac `192.168.77.2` (`en9`, network service "DeckPad", leased by the daemon). Wi-Fi (Deck `192.168.254.25`) isn't needed; scripts use it only with `DECK_HOST` set. |
+| SSH | system `sshd` on port 22, key `~/.ssh/steamdeck` (ed25519), user `deck`. The Mac's `known_hosts` has the Deck's keys under `192.168.77.1` too. |
+| sudo | No blanket rule any more. `deck` has SteamOS's `%wheel ALL=(ALL) ALL` (password) plus `/etc/sudoers.d/zz-deckpad` from `deckpad install --dev`: NOPASSWD for exactly `/home/.deckpad/bin/deckpad install --dev --from /home/deck/deckpad`. |
+| Installed | `deckpad install --dev` (2026-11-25): code in `/home/.deckpad`, `/etc/systemd/system/deckpad.service` (enabled), `/etc/polkit-1/rules.d/50-deckpad.rules`, `/etc/firewalld/zones/deckpad.xml`. Staging copy in `~/deckpad` (deploys go there first). The old `~/usbpad/` scripts are obsolete. |
+| Gadget + daemon | Up **at boot** (verified with a reboot: gadget at ~9 s, Mac had its lease at ~11 s). `deckpad service restart` works as `deck` without sudo (polkit). |
+| Controller mode | Non-Steam game "DeckPad" in Steam (added from `~/.local/share/applications/deckpad.desktop`). It still runs `~/deckpad/bin/deckpad screen` (the staging copy, fine: the screen app needs no root); new shortcuts point at `/home/.deckpad/bin/deckpad`. No custom Steam Input layout yet. |
+| Mac | Moonlight 6.2 has DeckPad's SDL mapping in its settings (`bin/deckpad mapping --moonlight`). |
 | GitHub | Not pushed yet. The owner creates an empty repo; then `git remote add origin <url> && git push -u origin main`. |
 
 **Verified end to end:** the Mac enumerates `DeckPad` (VID `0x1209`, PID `0x0001`, bcdDevice
-`0x0200`, high-speed) and receives about 233 reports/s of 16-byte reports
-(`tools/hidlisten.swift`, plus `ioreg` showing the new descriptor). The daemon passes
-`tools/smoke.py`, and the page renders without errors (`tools/snapshot.swift`).
+`0x0200`, high-speed) as a composite device, receives about 233 reports/s of 16-byte reports
+(`tools/hidlisten.swift`), and gets a "DeckPad" network port. Moonlight's SDL sees DeckPad as a
+game controller with the mapping (6 axes, 32 buttons; triggers rest at -32768 on a2/a5). SSH,
+the API and companion pushes work over the cable (ping ~0.8 ms). The page renders without
+errors (`tools/snapshot.swift`).
 
 **Controller mode (2026-11-25):** `deckpad screen` runs full screen on the Deck through
-`qml6` + QtWebEngine (verified in Desktop Mode with a screenshot via `spectacle -b -n -f -o`),
-and companion pushes from the Mac show up. `install-shortcut` has written
-`~/.local/share/applications/deckpad.desktop`. **Works in Game Mode** as a non-Steam game
-(touch verified by hand).
+`qml6` + QtWebEngine, works in Game Mode as a non-Steam game (touch verified by hand), and shows
+companion pushes from the Mac over the cable.
 
 **Not yet checked by a person pressing buttons**, so these are open:
+- in Moonlight, during a stream: every button and paddle lands where the mapping says (SDL's button
+  numbering was only checked by count and order, not by pressing)
 - L4/L5/R4/R5, trackpad-touch and stick-touch bit labels
 - the default touchscreen rotation (90°)
 - the 3D model's rotation direction (there's an "invert" toggle)
@@ -73,7 +87,8 @@ and companion pushes from the Mac show up. `install-shortcut` has written
 
 - `src/deckpad/`: the Python package (stdlib + python-evdev, both on SteamOS). See the README for the module map.
 - `bin/deckpad`: launcher from a checkout (sets PYTHONPATH; the Deck's root filesystem is read-only, so no pip).
-- `scripts/`: Mac-side `deck.sh` (ssh / run a command), `deploy.sh`, `testbed.sh`, `status.sh`.
+  Installed: `/home/.deckpad/bin/deckpad`.
+- `scripts/`: Mac-side `lib.sh` (address + `deck()`), `deck.sh` (ssh / run a command), `deploy.sh`, `testbed.sh`, `status.sh`.
 - `tools/`: verification helpers run on the Mac:
   - `smoke.py`: HTTP + WebSocket checks against a running daemon (through the tunnel)
   - `hidlisten.swift`: is the Mac receiving DeckPad reports over USB?
@@ -84,7 +99,15 @@ and companion pushes from the Mac show up. `install-shortcut` has written
 - USB-C port: PCI `04:00.3`, dwc3 in DRD mode, UDC `dwc3.1.auto`. Role switch through debugfs:
   `echo host|device > /sys/kernel/debug/usb/dwc3.1.auto/mode`. In host mode the UDC disappears.
   `/sys/class/usb_role` and `/sys/class/typec` are empty. After boot the port is in device mode.
-- Kernel: `USB_CONFIGFS_F_HID=y`, `USB_CONFIGFS_NCM=y`, libcomposite is a module. Nothing to install.
+- Kernel: `USB_CONFIGFS_F_HID=y`, `USB_CONFIGFS_NCM=y` (also ECM, EEM, RNDIS, mass storage), libcomposite
+  is a module. Nothing to install.
+- **USB networking**: HID + NCM in one gadget works on macOS out of the box (device class 0xEF/2/1 for the
+  IAD). macOS names the port after the product string ("DeckPad") and creates a DHCP network service for
+  it. The NCM `ifname` attribute takes a `%d` pattern (`deckpad%d` → `deckpad0`). udev marks gadget network
+  interfaces `NM_UNMANAGED=1`, so NetworkManager leaves `deckpad0` alone and the daemon configures it.
+  SteamOS has no dnsmasq (so no NetworkManager "shared" mode); the daemon serves DHCP itself.
+- **firewalld is active** on SteamOS. The `public` zone (default, Wi-Fi) allows SSH and TCP/UDP 1024–65535,
+  and rejects everything else, including DHCP to port 67. `deckpad install` adds a `deckpad` zone for `deckpad0`.
 - **Controller raw HID**: USB `28de:1205`. Its vendor interface (report descriptor starts `06 ff ff`)
   is `/dev/hidraw2`, readable by `deck` through an ACL. It sends 64-byte type-0x09 reports at **~251 Hz**,
   in parallel with Steam. The layout is in `src/deckpad/report.py` (from hid-steam/SDL; sticks verified live).
@@ -109,6 +132,10 @@ and companion pushes from the Mac show up. `install-shortcut` has written
   The screen page therefore accepts a mouse click only within 600 ms of a touchscreen contact.
   Apps run under Xwayland (`DISPLAY=:1`, `XDG_CURRENT_DESKTOP=gamescope`); we use `QT_QPA_PLATFORM=xcb`.
 - Wi-Fi latency Deck→Mac: median about 3–4 ms, but **p95 about 60–80 ms** (probably Wi-Fi power save).
+  Over the cable link: about 0.8 ms.
+- **Persistence**: `/` is read-only and `/usr/local` is on it (its mount unit is masked). `/etc` is an overlay
+  whose upper dir is in `/var/lib/overlays/etc/upper`. `/home` survives updates, hence `/home/.deckpad`.
+- The Deck reboots in about 10 s to a running daemon.
 
 ## Gotchas (each one cost time)
 
@@ -134,25 +161,37 @@ and companion pushes from the Mac show up. `install-shortcut` has written
     command line (exit 255). Use `pgrep`/`pkill` with a pattern that can't match itself (e.g. `'[q]ml6'`).
 12. In Game Mode the user starts the screen app from the library; Steam's menu (or killing the process) quits it.
     Launching it from SSH into the gamescope session hasn't been tried, so ask the user to relaunch it.
+13. **sudo uses the last matching rule**, and reads `sudoers.d` in name order. SteamOS's `sudoers.d/wheel`
+    (`%wheel ALL=(ALL) ALL`, password) overrides any NOPASSWD rule in a file that sorts before it, hence
+    `zz-deckpad`. `sudo -l <command>` still lists the earlier rule as matching, so it's no proof: run the command
+    with `sudo -n`. Test a new sudo rule *before* removing the one you're using.
+14. A **transient unit** (`systemd-run --unit=deckpad`) takes precedence over `/etc/systemd/system/deckpad.service`
+    until it's stopped. `deckpad install` stops an old transient one.
+15. A Python run as root from `~/deckpad` leaves root-owned `__pycache__` that the next deploy can't delete.
+    `bin/deckpad` sets `PYTHONDONTWRITEBYTECODE=1`.
+16. macOS gives up on DHCP and self-assigns `169.254.x.x` if nobody answers within a few seconds, and retries
+    only later. Replugging (or unbinding and rebinding the gadget's UDC) starts a fresh DHCP round.
 
 ## Roadmap (next steps in order)
 
 1. **Live check**: run `scripts/testbed.sh`, press everything, and settle the open items listed under "Dev setup",
-   including controller mode in Game Mode.
+   including every button in Moonlight during a stream.
 2. **Bluetooth LE gamepad**: a HID over GATT peripheral through BlueZ's D-Bus API (GattManager1 +
    LEAdvertisingManager1, appearance 0x03C4, HID service 0x1812, the same report descriptor as USB). It pairs
    in macOS Bluetooth settings like any controller. Prefer BLE over classic Bluetooth HID: classic needs
    PSM 17/19, which BlueZ's input plugin holds, and disabling that plugin would break the Deck's own Bluetooth controllers.
-3. **Native macOS support**: Apple's GameController framework ignores generic HID gamepads (SDL, Steam and
-   Chrome do see them). Add a DualShock 4 personality (USB `054C:09CC`, which carries gyro and touchpad) and
-   possibly an Xbox Wireless BLE personality.
-4. **Composite gadget**: NCM USB networking for Moonlight over the cable + HID touchpad/digitizer.
-5. **Controller mode, continued**: a real systemd unit instead of systemd-run (and no sudo from the
-   screen app), companion pushes over the USB network link, a shipped Steam Input layout for the shortcut,
-   maybe writing the shortcut into Steam's `shortcuts.vdf` directly.
-6. **Lock down sudo**: replace the NOPASSWD-ALL rule with one limited to root-owned toggle scripts.
-7. Before a public release: request a real PID from pid.codes (`1209:0001` is their test PID), and decide
-   whether the dev-setup details above (LAN IPs, sudoers) should stay in this file.
+   Moonlight needs the SDL mapping for its GUID too (bus 0x0005 instead of 0x0003).
+3. **Gyro and touchpad in Moonlight**: Moonlight forwards motion and touchpad to Sunshine only for controllers
+   SDL reports as having them, e.g. a DualShock 4 (USB `054C:09CC`). A DS4 personality would need f_hid feature
+   reports (SDL's PS4 driver reads calibration and the MAC by GET_REPORT). Not needed for native Mac games
+   (low priority).
+4. **Composite gadget, continued**: a HID touchpad/digitizer from the trackpads or the touchscreen.
+5. **Controller mode, continued**: a shipped Steam Input layout for the shortcut, maybe writing the shortcut into
+   Steam's `shortcuts.vdf` directly (and pointing it at `/home/.deckpad`).
+6. **SteamOS updates**: check what survives one (the `/etc` overlay: unit, polkit, firewalld zone, sudoers, sshd).
+   `deckpad install --check` shows it; a re-install fixes it.
+7. Before a public release: request a real PID from pid.codes (`1209:0001` is their test PID; the SDL mapping's
+   GUID changes with it), and decide whether the dev-setup details above (LAN IPs, sudoers) should stay in this file.
 
 ## Other ideas (lower priority)
 

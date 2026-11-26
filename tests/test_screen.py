@@ -30,6 +30,10 @@ class ScreenTest(unittest.TestCase):
         s = screen.apply(self.s, {"text": "hi", "view": "status"})
         self.assertEqual(s["view"], "status")
 
+    def test_focus_false_keeps_view(self):
+        s = screen.apply(self.s, {"text": "hi", "focus": False})
+        self.assertEqual((s["view"], s["companion"]["text"]), ("status", "hi"))
+
     def test_clear(self):
         s = screen.apply(self.s, {"title": "x", "text": "y"})
         s = screen.apply(s, {"clear": True})

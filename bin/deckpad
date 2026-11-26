@@ -2,4 +2,5 @@
 # Run deckpad from a source checkout (SteamOS's root is read-only, so no pip install needed).
 #   bin/deckpad serve            sudo bin/deckpad gadget up
 here="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-exec env PYTHONPATH="$here/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m deckpad "$@"
+# No bytecode: a sudo run would leave root-owned .pyc files the next deploy cannot remove.
+exec env PYTHONPATH="$here/src${PYTHONPATH:+:$PYTHONPATH}" PYTHONDONTWRITEBYTECODE=1 python3 -m deckpad "$@"

@@ -5,12 +5,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import signal
+import socket
 import struct
+import subprocess
+import sys
 import time
 from dataclasses import dataclass
 
-from . import __version__, gamepad, report, screen, system, usb
+from . import __version__, gamepad, report, screen, system, usb, usbnet
 from .controller import Controller
 from .inputs import SteamPad, Touchscreen
 from .server import make_handler
@@ -30,6 +34,8 @@ class Options:
     bridge: bool = True
     source: str = "deck"
     imu: bool = True
+    gadget: bool = True   # bring the USB gadget up at start (needs root)
+    net: bool = True      # USB network link: gadget network function, DHCP, listen on its address
 
 
 class Rate:
@@ -59,6 +65,9 @@ class Daemon:
         self.touch = Touchscreen(self._on_touch, self._devices_changed)
         self.steampad = SteamPad(self._on_steampad, self._devices_changed)
         self.hid = usb.HidWriter()
+        self.root = hasattr(os, "geteuid") and os.geteuid() == 0
+        self.net = usbnet.UsbNet() if opts.net and self.root else None
+        self.gadget_busy = False
         self.rates = {"controller": Rate(), "touch": Rate(), "steampad": Rate(), "usb": Rate()}
         self._last_imu_cmd = 0.0
         self._rumble_stop: asyncio.TimerHandle | None = None
@@ -125,6 +134,7 @@ class Daemon:
             "devices": self._devices(),
             "state": self._state(),
             "usb": usb.gadget_status(),
+            "net": self.net.status() if self.net else None,
             "sources": list(SOURCES),
             "screen": self.screen,
             "started": self.started,
@@ -157,6 +167,10 @@ class Daemon:
             self.push_screen(cmd)
         elif kind == "rumble":
             self._rumble(int(cmd.get("left", 0)), int(cmd.get("right", 0)), int(cmd.get("ms", 200)))
+        elif kind == "usb":
+            if not self.root:
+                raise ValueError("the daemon isn't running as root, so it can't switch the USB port")
+            asyncio.get_running_loop().create_task(self._set_gadget(bool(cmd["on"])))
         else:
             raise ValueError(f"unknown command {kind!r}")
 
@@ -182,6 +196,23 @@ class Daemon:
         self._broadcast({"t": "screen", "screen": self.screen})
         return self.screen
 
+    async def _set_gadget(self, on: bool) -> None:
+        """Gamepad mode (gadget up) or normal USB host mode (docks, drives), from the Deck's screen."""
+        if self.gadget_busy:
+            return
+        self.gadget_busy = True
+        self._broadcast({"t": "usb", "usb": usb.gadget_status(), "busy": True})
+        try:
+            fn = (lambda: usb.gadget_up(self.opts.net)) if on else usb.gadget_down
+            log.info("%s", await asyncio.get_running_loop().run_in_executor(None, fn))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            log.warning("switching the USB port failed: %s", e)
+            self._broadcast({"t": "error", "error": f"USB: {e}"})
+        finally:
+            self.gadget_busy = False
+            self.hid.close()  # reopen /dev/hidg0, which a rebuilt gadget replaces
+            self._broadcast({"t": "usb", "usb": usb.gadget_status(), "busy": False})
+
     def _rumble(self, left: int, right: int, ms: int) -> None:
         if self._rumble_stop:
             self._rumble_stop.cancel()
@@ -203,6 +234,7 @@ class Daemon:
                 "ts": time.time() * 1000.0,
                 "system": system.stats(),
                 "usb": usb.gadget_status(),
+                "net": self.net.status() if self.net else None,
                 "hid": self.hid.stats(),
                 "rates": {k: r.sample() for k, r in self.rates.items()},
                 "clients": len(self.clients),
@@ -219,17 +251,32 @@ class Daemon:
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, stop.set)
 
-        server = await asyncio.start_server(make_handler(self.handle_client, self.info, {"/api/screen": self.push_screen}),
-                                            self.opts.host, self.opts.port)
-        log.info("DeckPad %s test bed on http://%s:%d", __version__, self.opts.host, self.opts.port)
-        tasks = [asyncio.create_task(c) for c in (
-            self.controller.run(), self.touch.run(), self.steampad.run(),
-            self._stats_loop(), self._hid_retry_loop())]
+        if self.root and self.opts.gadget:
+            try:
+                log.info("%s", await loop.run_in_executor(None, lambda: usb.gadget_up(self.opts.net)))
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
+                log.warning("USB gadget not up: %s", e)
+
+        handler = make_handler(self.handle_client, self.info, {"/api/screen": self.push_screen})
+        servers = [await asyncio.start_server(handler, self.opts.host, self.opts.port)]
+        log.info("DeckPad %s on http://%s:%d", __version__, self.opts.host, self.opts.port)
+        if self.net:
+            # The USB address only exists while the cable is in, so bind with IP_FREEBIND.
+            servers.append(await asyncio.start_server(handler, sock=_freebind_socket(usbnet.ADDRESS, self.opts.port)))
+            log.info("and on http://%s:%d over the USB cable", usbnet.ADDRESS, self.opts.port)
+
+        coros = [self.controller.run(), self.touch.run(), self.steampad.run(), self._stats_loop(), self._hid_retry_loop()]
+        if self.net:
+            coros.append(self.net.run())
+        tasks = [asyncio.create_task(c) for c in coros]
         try:
             await stop.wait()
         finally:
             log.info("shutting down")
-            server.close()
+            for server in servers:
+                server.close()
+            if self.net:
+                self.net.close()
             for t in tasks:
                 t.cancel()
             # Leave the host with nothing held down and the motors off.
@@ -238,3 +285,14 @@ class Daemon:
             for ws in tuple(self.clients):
                 await ws.close()
             self.hid.close()
+
+
+def _freebind_socket(address: str, port: int) -> socket.socket:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    if sys.platform.startswith("linux"):
+        sock.setsockopt(socket.IPPROTO_IP, getattr(socket, "IP_FREEBIND", 15), 1)
+    sock.bind((address, port))
+    sock.listen(64)
+    sock.setblocking(False)
+    return sock

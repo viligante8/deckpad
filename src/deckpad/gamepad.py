@@ -161,6 +161,47 @@ def from_x360(keys: Collection[str], axes: Mapping[str, int]) -> PadState:
     )
 
 
+# ---- SDL ----------------------------------------------------------------------------------
+#
+# SDL (and so Moonlight, Steam and most SDL games) only treats a device as a gamepad if it
+# has a mapping for it; otherwise it's a bare joystick that Moonlight ignores. SDL numbers
+# HID buttons and axes in usage order, so button i is BUTTON_ORDER[i] and the axes are
+# a0..a5 = X, Y, Z, Rx, Ry, Rz (checked against Moonlight's SDL on macOS).
+
+_SDL_BUTTONS: Mapping[str, str] = {
+    "A": "a", "B": "b", "X": "x", "Y": "y",
+    "L1": "leftshoulder", "R1": "rightshoulder", "VIEW": "back", "MENU": "start",
+    "L3": "leftstick", "R3": "rightstick",
+    "DPAD_UP": "dpup", "DPAD_DOWN": "dpdown", "DPAD_LEFT": "dpleft", "DPAD_RIGHT": "dpright",
+    "STEAM": "guide", "QAM": "misc1",
+    # SDL's paddles, as its own Steam Deck driver assigns them: 1/3 right upper/lower, 2/4 left.
+    "R4": "paddle1", "L4": "paddle2", "R5": "paddle3", "L5": "paddle4",
+}
+_SDL_AXES = ("leftx", "lefty", "lefttrigger", "rightx", "righty", "righttrigger")
+
+
+def sdl_guid() -> str:
+    """SDL's joystick GUID for DeckPad on USB, with the name CRC and version zeroed.
+
+    SDL falls back to that form when no mapping matches the exact GUID, so the mapping
+    keeps working when VERSION (bcdDevice) changes.
+    """
+    return struct.pack("<HHHHHHHH", 0x0003, 0, VENDOR_ID, 0, PRODUCT_ID, 0, 0, 0).hex()
+
+
+def sdl_mapping() -> str:
+    """The SDL game controller mapping line for DeckPad on macOS (gamecontrollerdb.txt format).
+
+    Only macOS is verified. On Linux SDL reads buttons through evdev, which numbers them
+    differently, so this line would be wrong there.
+    """
+    fields = [sdl_guid(), NAME]
+    fields += [f"{_SDL_BUTTONS[name]}:b{i}" for i, name in enumerate(BUTTON_ORDER) if name in _SDL_BUTTONS]
+    fields += [f"{name}:a{i}" for i, name in enumerate(_SDL_AXES)]
+    fields.append("platform:Mac OS X")
+    return ",".join(fields) + ","
+
+
 def info() -> dict:
     """Description of the gamepad for the test bed."""
     return {

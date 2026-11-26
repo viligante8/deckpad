@@ -303,7 +303,8 @@ function renderUsbState(u, sys) {
   $('#usb-status').textContent = [
     `port ${u.port_mode ?? '?'}`,
     `UDC ${u.state ?? '?'}${u.speed ? ` (${u.speed})` : ''}`,
-    u.gadget ? (u.descriptor_current ? 'gadget current' : 'gadget outdated, run: deckpad gadget up') : 'no gadget',
+    u.gadget ? (u.descriptor_current ? 'gadget current' : 'gadget outdated: deckpad service restart') : 'no gadget',
+    u.network ? 'USB network on' : null,
     hid ? `hidg0 ${hid.open ? 'open' : 'closed'} · ${hid.writes} writes${hid.errors ? ` · ${hid.errors} errors (${hid.last_error})` : ''}` : null,
   ].filter(Boolean).join(' · ');
 }

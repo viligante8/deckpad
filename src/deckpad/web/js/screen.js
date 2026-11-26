@@ -31,6 +31,8 @@ let layout = null;
 let deck = null;
 let state = { bridge: false, source: 'deck', imu: true };
 let usb = null;
+let net = null;
+let usbBusy = false;
 let sys = null;
 let devices = null;
 let touchInfo = null;
@@ -58,6 +60,7 @@ link.on('hello', (msg) => {
   layout = new DeckLayout(msg.layout);
   state = msg.state;
   usb = msg.usb;
+  net = msg.net;
   devices = msg.devices;
   touchInfo = msg.devices.touch;
   renderCompanion(msg.screen.companion);
@@ -66,7 +69,8 @@ link.on('hello', (msg) => {
 });
 link.on('state', (msg) => { state = msg.state; renderStatus(); });
 link.on('devices', (msg) => { devices = msg.devices; touchInfo = msg.devices.touch; });
-link.on('sys', (msg) => { sys = msg; usb = msg.usb; renderStatus(); });
+link.on('sys', (msg) => { sys = msg; usb = msg.usb; net = msg.net; renderStatus(); });
+link.on('usb', (msg) => { usb = msg.usb; usbBusy = msg.busy; renderStatus(); });
 link.on('screen', (msg) => {
   renderCompanion(msg.screen.companion);
   if (msg.screen.view !== current) show(msg.screen.view);
@@ -88,7 +92,8 @@ link.connect();
 
 function hero() {
   if (link.status !== 'open') return ['warn', 'Starting DeckPad…', 'Waiting for the daemon'];
-  if (!usb?.gadget) return ['bad', 'USB is off', 'The gadget is down. Quit and start DeckPad again, or run: sudo deckpad gadget up'];
+  if (usbBusy) return ['warn', 'Switching the USB port…', 'A moment'];
+  if (!usb?.gadget) return ['bad', 'USB gamepad is off', 'The port is in normal USB mode (docks, drives). Turn on "USB gamepad" to play'];
   if (usb.state !== 'configured') return ['warn', 'Plug in the USB-C cable', `Waiting for a host to connect · port ${usb.port_mode ?? '?'} · ${usb.state ?? 'not attached'}`];
   const src = state.source === 'steam' ? 'Steam Input remaps' : 'raw controller';
   if (!state.bridge) return ['warn', 'Connected, input paused', `USB ${usb.speed ?? ''} · turn on "Send to host" to play`];
@@ -113,12 +118,13 @@ function renderStatus() {
   $('#t-bridge').setAttribute('aria-pressed', String(!!state.bridge));
   $('#t-source').setAttribute('aria-pressed', String(state.source === 'steam'));
   $('#t-imu').setAttribute('aria-pressed', String(!!state.imu));
+  $('#t-usb').setAttribute('aria-pressed', String(!!usb?.gadget));
+  $('#t-usb').setAttribute('aria-busy', String(usbBusy));
 
   const s = sys?.system;
   if (!s) return;
   const b = s.battery ?? {};
   $('#s-batt').textContent = `${fmt(b.percent)}%${b.status === 'Charging' ? ' ⚡' : ''}`;
-  const up = s.uptime ? `${Math.floor(s.uptime / 3600)}h ${Math.floor((s.uptime % 3600) / 60)}m` : '–';
   const ok = (d) => (d ? 'ok' : 'missing');
   $('#s-tiles').innerHTML = [
     stile('Battery', `${fmt(b.percent)}%`, `${b.status ?? ''}${b.watts ? ` · ${fmt(Math.abs(b.watts), 1)} W` : ''}`),
@@ -129,19 +135,31 @@ function renderStatus() {
     stile('Wi-Fi', s.wifi ? `${fmt(s.wifi.dbm)} dBm` : '–', s.wifi ? s.wifi.iface : 'not connected'),
     stile('Inputs', devices ? `${[devices.controller, devices.touch, devices.steampad].filter(Boolean).length}/3` : '–',
       devices ? `controller ${ok(devices.controller)} · touch ${ok(devices.touch)}` : ''),
-    stile('Uptime', up, ''),
+    netTile(),
   ].join('');
 }
 
 onTap($('#t-bridge'), () => link.send({ t: 'set', bridge: !state.bridge }));
 onTap($('#t-source'), () => link.send({ t: 'set', source: state.source === 'steam' ? 'deck' : 'steam' }));
 onTap($('#t-imu'), () => link.send({ t: 'set', imu: !state.imu }));
+onTap($('#t-usb'), () => { if (!usbBusy) link.send({ t: 'usb', on: !usb?.gadget }); });
+
+// The USB network link (companion pushes, SSH and the test bed over the cable).
+function netTile() {
+  if (!net) return stile('USB link', 'off', 'no network over the cable');
+  if (!net.ifname) return stile('USB link', '–', usb?.gadget ? 'no network function' : 'USB gamepad is off');
+  if (!net.carrier) return stile('USB link', 'waiting', `${net.address ?? ''} · cable not in use`);
+  const host = net.client ? `host ${net.client.ip}` : 'no host address yet';
+  return stile('USB link', net.address ?? '–', host);
+}
 
 // ---- companion ------------------------------------------------------------------------------
 
 const EMPTY = `<div class="cempty"><b>Nothing from the host yet</b>
 Anything the Mac sends shows up here: a web page, live stats as cards, or notes.
-<code>curl -X POST localhost:8765/api/screen -H 'Content-Type: application/json' \\
+For live Mac stats, run on the Mac: <code>bin/deckpad companion</code>
+Or push your own over the cable:
+<code>curl -X POST 192.168.77.1:8765/api/screen -H 'Content-Type: application/json' \\
   -d '{"title": "Session", "cards": [{"label": "FPS", "value": 144, "tone": "good"}]}'</code></div>`;
 
 let shownUrl = null;

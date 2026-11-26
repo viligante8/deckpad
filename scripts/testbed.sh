@@ -1,6 +1,6 @@
 #!/bin/bash
 # One command for the whole test bed, run from the Mac:
-#   deploy to the Deck, bring the USB gadget up, (re)start the daemon,
+#   deploy and install on the Deck (which restarts the daemon; it brings the USB gadget up),
 #   tunnel it to http://localhost:8765 and open it in Chrome.
 #
 # The tunnel matters: Chrome only exposes the Gamepad API and WebHID to secure pages,
@@ -8,34 +8,28 @@
 #
 #   ./scripts/testbed.sh              # full run
 #   ./scripts/testbed.sh --no-deploy  # just restart + tunnel
-#   ./scripts/testbed.sh -- --source steam   # extra options for `deckpad serve`
+# Options for `deckpad serve` go in /etc/default/deckpad on the Deck (DECKPAD_OPTS=...).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib.sh
 
-DECK_HOST="${DECK_HOST:-192.168.254.25}"
-KEY="${DECK_KEY:-$HOME/.ssh/steamdeck}"
-PORT="${DECKPAD_PORT:-8765}"
+PORT=8765
 deploy=1
-serve_args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-deploy) deploy=0 ;;
-    --) shift; serve_args=("$@"); break ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
   shift
 done
 
-deck() { ssh -i "$KEY" -o ConnectTimeout=5 -o BatchMode=yes "deck@$DECK_HOST" "$@"; }
-
-[ "$deploy" = 1 ] && ./scripts/deploy.sh
-deck "sudo ~/deckpad/bin/deckpad gadget up && sudo ~/deckpad/bin/deckpad service restart -- --port $PORT ${serve_args[*]:-}"
-echo "daemon started (logs: ./scripts/deck.sh 'deckpad/bin/deckpad service logs -f')"
+if [ "$deploy" = 1 ]; then ./scripts/deploy.sh; else deck "$INSTALLED service restart"; fi
+echo "daemon running (logs: ./scripts/deck.sh '$INSTALLED service logs -f')"
 
 if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
   echo "localhost:$PORT is already listening (an earlier tunnel?), reusing it"
 else
-  ssh -i "$KEY" -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -N -L "$PORT:127.0.0.1:$PORT" "deck@$DECK_HOST" &
+  ssh "${SSH_OPTS[@]}" -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -N -L "$PORT:127.0.0.1:$PORT" "deck@$DECK_HOST" &
   tunnel=$!
   trap 'kill $tunnel 2>/dev/null' EXIT INT TERM
   sleep 1
