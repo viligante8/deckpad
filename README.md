@@ -116,7 +116,9 @@ src/deckpad/
   server.py, websocket.py  tiny HTTP + RFC 6455 server (stdlib only)
   web/                   the test bed page
 scripts/                 Mac-side helpers: deploy, testbed, status, ssh
+tools/                   verification: daemon smoke test, Mac USB listener, headless page snapshot
 tests/                   unit tests (python3 -m unittest discover -s tests -t .)
+docs/DEVELOPMENT.md      dev setup, hardware findings, gotchas, roadmap: read before hacking
 ```
 
 ## Development
@@ -126,6 +128,10 @@ PYTHONPATH=src python3 -m unittest discover -s tests -t .
 ```
 
 The parser and USB mapping tests use a report captured from a real Deck.
+
+With the test bed running, `python3 tools/smoke.py` checks the daemon end to end and
+`swift tools/hidlisten.swift` confirms the Mac is receiving DeckPad reports over USB.
+Hardware findings, gotchas and the detailed roadmap are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Roadmap
 
