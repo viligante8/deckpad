@@ -32,6 +32,12 @@ class DescriptorTest(unittest.TestCase):
         self.assertEqual(input_bits(gamepad.DESCRIPTOR), gamepad.REPORT_LENGTH * 8)
         self.assertEqual(gamepad.REPORT_LENGTH, 16)
 
+    def test_report_id_variant_has_the_same_reports(self):
+        with_id = gamepad.descriptor(1)
+        self.assertEqual(input_bits(with_id), gamepad.REPORT_LENGTH * 8)
+        self.assertEqual(with_id.replace(bytes([0x85, 0x01]), b"", 1), gamepad.DESCRIPTOR)
+        self.assertEqual(gamepad.descriptor(), gamepad.DESCRIPTOR)  # USB: no report ID
+
     def test_fits_button_field(self):
         self.assertLessEqual(len(gamepad.BUTTON_ORDER), 32)
         self.assertEqual(len(set(gamepad.BUTTON_ORDER)), len(gamepad.BUTTON_ORDER))

@@ -17,6 +17,7 @@
     <div class="pills">
       <span class="pill" id="pill-link" data-state="warn"><i></i><b>Deck</b><span>connecting…</span></span>
       <span class="pill" id="pill-usb" data-state="bad"><i></i><b>USB</b><span>–</span></span>
+      <span class="pill" id="pill-ble" data-state="none"><i></i><b>Bluetooth</b><span>–</span></span>
       <span class="pill" id="pill-sys" data-state="none"><i></i><b>Battery</b><span>–</span></span>
       <span class="pill inputs" id="pill-inputs"></span>
     </div>
@@ -79,8 +80,14 @@
 
     <section class="panel a-mac" id="p-usb">
       <header>
-        <h2>Mac side <small>over the cable</small></h2>
+        <h2>Mac side <small>over the cable or Bluetooth</small></h2>
         <div class="tools">
+          <select id="ble-mode" title="Bluetooth LE gamepad. auto: only while no host has the USB gamepad">
+            <option value="off">Bluetooth off</option>
+            <option value="auto">Bluetooth auto</option>
+            <option value="on">Bluetooth on</option>
+          </select>
+          <button id="ble-pair" title="Be discoverable for 3 minutes and accept the first host that pairs">Pair</button>
           <label class="switch"><input type="checkbox" id="bridge"><span>Send to USB</span></label>
           <select id="source" title="What drives the USB gamepad">
             <option value="deck">from raw controller</option>
@@ -90,6 +97,7 @@
       </header>
       <div class="body">
         <p class="note mono" id="usb-status"></p>
+        <p class="note mono" id="ble-status"></p>
         <p class="warnbox" id="insecure" hidden>This page isn't a secure context, so Chrome hides the Gamepad API and WebHID. Open it at <code>http://localhost:8765</code> (<code>scripts/testbed.sh</code> sets up the tunnel).</p>
         <h3>Gamepad API <small>what Chrome and SDL-style apps see</small></h3>
         <div id="gp-list"></div>

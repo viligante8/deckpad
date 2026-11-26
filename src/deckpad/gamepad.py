@@ -1,7 +1,7 @@
 """The gamepad the host sees: HID report descriptor, report packing and input mapping.
 
-This is transport-neutral. The USB gadget sends these reports today; a Bluetooth LE
-(HID over GATT) transport would send the same ones.
+This is transport-neutral: the USB gadget and the Bluetooth LE gamepad (HID over GATT,
+see deckpad.hogp) send the same reports with the same descriptor.
 
 Report (16 bytes, no report ID, little-endian):
 
@@ -40,10 +40,12 @@ _BIT = {name: 1 << i for i, name in enumerate(BUTTON_ORDER)}
 _REPORT = struct.Struct("<I6h")
 REPORT_LENGTH = _REPORT.size  # 16
 
-DESCRIPTOR = bytes([
+_COLLECTION_START = bytes([
     0x05, 0x01,        # Usage Page (Generic Desktop)
     0x09, 0x05,        # Usage (Game Pad)
     0xA1, 0x01,        # Collection (Application)
+])
+_COLLECTION_BODY = bytes([
     0x05, 0x09,        #   Usage Page (Button)
     0x19, 0x01,        #   Usage Minimum (1)
     0x29, 0x20,        #   Usage Maximum (32)
@@ -75,6 +77,20 @@ DESCRIPTOR = bytes([
     0x81, 0x02,        #   Input
     0xC0,              # End Collection
 ])
+
+
+def descriptor(report_id: int | None = None) -> bytes:
+    """The report descriptor; with `report_id`, the one report carries that ID.
+
+    USB uses it without an ID. Bluetooth LE needs one: macOS's HID over GATT host hands each
+    notification to HID prefixed with the report ID from the Report Reference, so with ID 0
+    and no IDs in the descriptor every report is dropped (see deckpad.hogp).
+    """
+    rid = bytes([0x85, report_id]) if report_id is not None else b""  # Report ID
+    return _COLLECTION_START + rid + _COLLECTION_BODY
+
+
+DESCRIPTOR = descriptor()
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,10 +197,13 @@ _SDL_AXES = ("leftx", "lefty", "lefttrigger", "rightx", "righty", "righttrigger"
 
 
 def sdl_guid() -> str:
-    """SDL's joystick GUID for DeckPad on USB, with the name CRC and version zeroed.
+    """SDL's joystick GUID for DeckPad, with the name CRC and version zeroed.
 
     SDL falls back to that form when no mapping matches the exact GUID, so the mapping
-    keeps working when VERSION (bcdDevice) changes.
+    keeps working when VERSION (bcdDevice) or the name changes. It covers Bluetooth LE too:
+    SDL's macOS backend puts the USB bus (0x0003) in every GUID (checked with Moonlight's
+    SDL), and over Bluetooth macOS takes the vendor and product IDs from BlueZ's PnP ID,
+    which `deckpad install` sets to DeckPad's.
     """
     return struct.pack("<HHHHHHHH", 0x0003, 0, VENDOR_ID, 0, PRODUCT_ID, 0, 0, 0).hex()
 

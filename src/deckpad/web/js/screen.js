@@ -33,6 +33,7 @@ let state = { bridge: false, source: 'deck', imu: true };
 let usb = null;
 let net = null;
 let usbBusy = false;
+let ble = null;
 let sys = null;
 let devices = null;
 let touchInfo = null;
@@ -61,6 +62,7 @@ link.on('hello', (msg) => {
   state = msg.state;
   usb = msg.usb;
   net = msg.net;
+  ble = msg.ble;
   devices = msg.devices;
   touchInfo = msg.devices.touch;
   renderCompanion(msg.screen.companion);
@@ -69,7 +71,8 @@ link.on('hello', (msg) => {
 });
 link.on('state', (msg) => { state = msg.state; renderStatus(); });
 link.on('devices', (msg) => { devices = msg.devices; touchInfo = msg.devices.touch; });
-link.on('sys', (msg) => { sys = msg; usb = msg.usb; net = msg.net; renderStatus(); });
+link.on('sys', (msg) => { sys = msg; usb = msg.usb; net = msg.net; ble = msg.ble; renderStatus(); });
+link.on('ble', (msg) => { ble = msg.ble; renderStatus(); });
 link.on('usb', (msg) => { usb = msg.usb; usbBusy = msg.busy; renderStatus(); });
 link.on('screen', (msg) => {
   renderCompanion(msg.screen.companion);
@@ -93,12 +96,22 @@ link.connect();
 function hero() {
   if (link.status !== 'open') return ['warn', 'Starting DeckPad…', 'Waiting for the daemon'];
   if (usbBusy) return ['warn', 'Switching the USB port…', 'A moment'];
-  if (!usb?.gadget) return ['bad', 'USB gamepad is off', 'The port is in normal USB mode (docks, drives). Turn on "USB gamepad" to play'];
-  if (usb.state !== 'configured') return ['warn', 'Plug in the USB-C cable', `Waiting for a host to connect · port ${usb.port_mode ?? '?'} · ${usb.state ?? 'not attached'}`];
   const src = state.source === 'steam' ? 'Steam Input remaps' : 'raw controller';
+  const viaUsb = usb?.state === 'configured';
+  if (!viaUsb && ble?.host) {
+    const name = ble.host.name ?? ble.host.address;
+    if (!state.bridge) return ['warn', 'Connected, input paused', `Bluetooth · ${name} · turn on "Send to host" to play`];
+    return ['good', 'Connected over Bluetooth', `${name} · sending the ${src}`];
+  }
+  if (!viaUsb && ble?.pairing) return ['warn', 'Pairing over Bluetooth', `On the host: Bluetooth settings → DeckPad → Connect · ${clockFmt(ble.pairing)} left`];
+  const bt = ble?.running && ble.active ? ', or connect over Bluetooth' : '';
+  if (!usb?.gadget) return ['bad', 'USB gamepad is off', `The port is in normal USB mode (docks, drives). Turn on "USB gamepad" to play${bt}`];
+  if (!viaUsb) return ['warn', `Plug in the USB-C cable${bt}`, `Waiting for a host to connect · port ${usb.port_mode ?? '?'} · ${usb.state ?? 'not attached'}`];
   if (!state.bridge) return ['warn', 'Connected, input paused', `USB ${usb.speed ?? ''} · turn on "Send to host" to play`];
   return ['good', 'Connected to host', `USB ${usb.speed ?? ''} · sending the ${src}`];
 }
+
+const clockFmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 function stile(label, value, sub = '') {
   return `<div class="stile"><span class="tl">${label}</span><b>${value}</b><span class="ts">${sub}</span></div>`;
@@ -109,17 +122,22 @@ function renderStatus() {
   $('#hero').dataset.state = tone;
   $('#hero-title').textContent = title;
   $('#hero-sub').textContent = sub;
-  $('#hero-rate').textContent = usb?.state === 'configured' && state.bridge ? fmt(sys?.rates?.usb) : '–';
+  const viaUsb = usb?.state === 'configured';
+  $('#hero-rate').textContent = !state.bridge ? '–' : viaUsb ? fmt(sys?.rates?.usb) : ble?.host ? fmt(sys?.rates?.ble) : '–';
 
   const pill = $('#s-link');
   pill.dataset.state = tone;
-  pill.querySelector('span').textContent = tone === 'good' ? 'USB connected' : title;
+  pill.querySelector('span').textContent = tone === 'good' ? (viaUsb ? 'USB connected' : 'Bluetooth connected') : title;
 
   $('#t-bridge').setAttribute('aria-pressed', String(!!state.bridge));
   $('#t-source').setAttribute('aria-pressed', String(state.source === 'steam'));
   $('#t-imu').setAttribute('aria-pressed', String(!!state.imu));
   $('#t-usb').setAttribute('aria-pressed', String(!!usb?.gadget));
   $('#t-usb').setAttribute('aria-busy', String(usbBusy));
+  $('#t-ble').setAttribute('aria-pressed', String(!!ble && ble.mode !== 'off'));
+  $('#t-ble').querySelector('span').textContent = ble?.mode === 'on' ? 'always on, even with the cable' : 'when the cable has no host';
+  $('#t-pair').setAttribute('aria-pressed', String(!!ble?.pairing));
+  $('#t-pair').querySelector('span').textContent = ble?.pairing ? `discoverable · ${clockFmt(ble.pairing)} left` : 'with a new host, 3 minutes';
 
   const s = sys?.system;
   if (!s) return;
@@ -132,7 +150,7 @@ function renderStatus() {
     stile('GPU', `${fmt(s.gpu_temp)} °C`, s.gpu_watts !== null ? `${fmt(s.gpu_watts, 1)} W` : ''),
     stile('Fan', `${fmt(s.fan_rpm)}`, 'rpm'),
     stile('Controller', `${fmt(sys.rates?.controller)}`, 'reports/s from the hardware'),
-    stile('Wi-Fi', s.wifi ? `${fmt(s.wifi.dbm)} dBm` : '–', s.wifi ? s.wifi.iface : 'not connected'),
+    bleTile(),
     stile('Inputs', devices ? `${[devices.controller, devices.touch, devices.steampad].filter(Boolean).length}/3` : '–',
       devices ? `controller ${ok(devices.controller)} · touch ${ok(devices.touch)}` : ''),
     netTile(),
@@ -143,6 +161,18 @@ onTap($('#t-bridge'), () => link.send({ t: 'set', bridge: !state.bridge }));
 onTap($('#t-source'), () => link.send({ t: 'set', source: state.source === 'steam' ? 'deck' : 'steam' }));
 onTap($('#t-imu'), () => link.send({ t: 'set', imu: !state.imu }));
 onTap($('#t-usb'), () => { if (!usbBusy) link.send({ t: 'usb', on: !usb?.gadget }); });
+onTap($('#t-ble'), () => link.send({ t: 'ble', mode: ble && ble.mode !== 'off' ? 'off' : 'auto' }));
+onTap($('#t-pair'), () => { if (!ble?.pairing) link.send({ t: 'ble', pair: true }); });
+
+function bleTile() {
+  if (!ble || ble.mode === 'off') return stile('Bluetooth', 'off', 'turn on "Bluetooth" to play without the cable');
+  if (ble.error) return stile('Bluetooth', 'error', ble.error);
+  if (!ble.ready) return stile('Bluetooth', '…', 'starting');
+  if (ble.host) return stile('Bluetooth', 'connected', `${ble.host.name ?? ble.host.address}`);
+  if (!ble.active) return stile('Bluetooth', 'standby', 'the USB cable has the host');
+  if (ble.pairing) return stile('Bluetooth', 'pairing', `${clockFmt(ble.pairing)} left`);
+  return stile('Bluetooth', 'ready', ble.known_hosts?.length ? 'waiting for the host to connect' : 'not paired yet: tap Pair');
+}
 
 // The USB network link (companion pushes, SSH and the test bed over the cable).
 function netTile() {

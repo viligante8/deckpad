@@ -75,6 +75,7 @@ link.on('hello', (msg) => {
   renderDevices(msg.devices);
   renderHost(msg.host, msg.version);
   renderUsbState(msg.usb, null);
+  renderBle(msg.ble);
   logEvent('daemon', `connected to ${msg.host.hostname} · deckpad ${msg.version}`);
 });
 
@@ -127,7 +128,9 @@ link.on('sys', (msg) => {
   lastSys = msg;
   renderSystem(msg.system);
   renderUsbState(msg.usb, msg);
+  renderBle(msg.ble, msg.rates?.ble);
 });
+link.on('ble', (msg) => renderBle(msg.ble, lastSys?.rates?.ble));
 
 link.on('clock', (c) => {
   $('#clock').textContent = `round trip ${fmt(c.rtt, 1)} ms (best ${fmt(c.bestRtt, 1)}) · clock offset known to ±${fmt(c.bestRtt / 2, 1)} ms`;
@@ -306,6 +309,40 @@ function renderUsbState(u, sys) {
     u.gadget ? (u.descriptor_current ? 'gadget current' : 'gadget outdated: deckpad service restart') : 'no gadget',
     u.network ? 'USB network on' : null,
     hid ? `hidg0 ${hid.open ? 'open' : 'closed'} · ${hid.writes} writes${hid.errors ? ` · ${hid.errors} errors (${hid.last_error})` : ''}` : null,
+  ].filter(Boolean).join(' · ');
+}
+
+// ---- Bluetooth LE ---------------------------------------------------------------------------
+
+$('#ble-mode').addEventListener('change', (e) => link.send({ t: 'ble', mode: e.target.value }));
+$('#ble-pair').addEventListener('click', () => link.send({ t: 'ble', pair: true }));
+
+function bleSummary(b) {
+  if (!b || b.mode === 'off') return ['none', 'off'];
+  if (b.error) return ['bad', b.error];
+  if (!b.ready) return ['warn', 'starting…'];
+  if (b.host) return ['good', b.host.name ?? b.host.address];
+  if (!b.active) return ['none', 'standing by: USB has the host'];
+  if (b.pairing) return ['warn', `pairing · ${b.pairing} s left`];
+  return ['warn', b.advertising ? 'waiting for a host' : 'not advertising'];
+}
+
+function renderBle(b, rate) {
+  if (!b) return;
+  const [tone, text] = bleSummary(b);
+  const pill = $('#pill-ble');
+  pill.dataset.state = tone;
+  pill.querySelector('span').textContent = b.host && rate !== undefined ? `${text} · ${rate}/s` : text;
+  const sel = $('#ble-mode');
+  if (document.activeElement !== sel) sel.value = b.mode;
+  $('#ble-pair').disabled = !!b.pairing;
+  $('#ble-status').textContent = b.mode === 'off' ? 'Bluetooth LE gamepad off' : [
+    `Bluetooth ${b.mode}`,
+    b.address ? `${b.adapter} ${b.address}` : null,
+    b.advertising ? `advertising${b.discoverable ? ' (discoverable)' : ''}` : 'not advertising',
+    b.host ? `host ${b.host.name ?? ''} ${b.host.address ?? ''} · MTU ${b.mtu ?? '?'}` : 'no host',
+    b.known_hosts?.length ? `paired with ${b.known_hosts.length}` : 'never paired',
+    `${b.notifications ?? 0} notifications`,
   ].filter(Boolean).join(' · ');
 }
 

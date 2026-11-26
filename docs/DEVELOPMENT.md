@@ -58,7 +58,8 @@ The README covers what the project is and how to use it.
 | Installed | `deckpad install --dev` (2026-11-25): code in `/home/.deckpad`, `/etc/systemd/system/deckpad.service` (enabled), `/etc/polkit-1/rules.d/50-deckpad.rules`, `/etc/firewalld/zones/deckpad.xml`. Staging copy in `~/deckpad` (deploys go there first). The old `~/usbpad/` scripts are obsolete. |
 | Gadget + daemon | Up **at boot** (verified with a reboot: gadget at ~9 s, Mac had its lease at ~11 s). `deckpad service restart` works as `deck` without sudo (polkit). |
 | Controller mode | Non-Steam game "DeckPad" in Steam (added from `~/.local/share/applications/deckpad.desktop`). It still runs `~/deckpad/bin/deckpad screen` (the staging copy, fine: the screen app needs no root); new shortcuts point at `/home/.deckpad/bin/deckpad`. No custom Steam Input layout yet. |
-| Mac | Moonlight 6.2 has DeckPad's SDL mapping in its settings (`bin/deckpad mapping --moonlight`). |
+| Mac | Moonlight 6.2 has DeckPad's SDL mapping in its settings (`bin/deckpad mapping --moonlight`). It covers Bluetooth too. The Mac is paired with the Deck over Bluetooth LE (2026-11-26, listed as "steamdeck"). VS Code has Bluetooth permission (for `tools/blescan.swift`). |
+| Bluetooth | DeckPad mode **auto** (saved in `/var/lib/deckpad/settings.json`), so it powers the Deck's Bluetooth on (it was off). `/etc/bluetooth/main.conf` has DeckPad's `DeviceID = usb:1209:0001:0200` (from `deckpad install`). The Deck also has bonds with AirPods, a DualSense and a keyboard: `deckpad ble forget` only removes hosts DeckPad served. |
 | GitHub | Not pushed yet. The owner creates an empty repo; then `git remote add origin <url> && git push -u origin main`. |
 
 **Verified end to end:** the Mac enumerates `DeckPad` (VID `0x1209`, PID `0x0001`, bcdDevice
@@ -67,6 +68,19 @@ The README covers what the project is and how to use it.
 game controller with the mapping (6 axes, 32 buttons; triggers rest at -32768 on a2/a5). SSH,
 the API and companion pushes work over the cable (ping ~0.8 ms). The page renders without
 errors (`tools/snapshot.swift`).
+
+**Bluetooth LE (2026-11-26), on the Deck only:** the GATT app registers with BlueZ 5.87 (all
+flags accepted, including `encrypt-notify`), the advertisement is up (public address, discoverable while
+pairing), mode changes / pair / forget / shutdown work through `/api/ble`, and the tests pass with
+SteamOS's dbus-next.
+
+**Bluetooth LE with the Mac (2026-11-26):** found in System Settings once advertising was fast enough
+(see the hardware facts), paired with Just Works, subscribed to input (MTU 517). macOS makes a HID gamepad
+of it (Transport "Bluetooth Low Energy", usage 1/5, VendorID 0x1209, ProductID 1, version 0x0200, Product
+"steamdeck"), with a 15 ms connection interval. Moonlight's SDL gives it GUID `0300xxxx09120000010000000002…`
+(bus 0x0003 even over Bluetooth) and, with DeckPad's mapping, makes a game controller of it. Live input
+works since the BLE report map got a report ID, and **plays well in Moonlight** (owner, Big Picture over a stream)
+since flow control: the link carries about 42 reports/s, the backlog stays at 2.
 
 **Controller mode (2026-11-25):** `deckpad screen` runs full screen on the Deck through
 `qml6` + QtWebEngine, works in Game Mode as a non-Steam game (touch verified by hand), and shows
@@ -82,6 +96,9 @@ companion pushes from the Mac over the cable.
 - the Gamepad API and WebHID panels in Chrome
 - controller mode: which Steam Input template the shortcut gets (if trackpads act as a mouse, the
   page ignores it, but an iframe doesn't). Also try turning Steam Input off for the shortcut.
+- Bluetooth: every button and paddle by hand, latency measured end to end, the battery level in macOS's
+  Bluetooth menu, reconnection after a Deck reboot or sleep (a daemon restart reconnects in ~2 s), and the
+  `auto` handover when the cable goes in and out (USB took over fine once).
 
 ## Layout and commands
 
@@ -121,8 +138,37 @@ companion pushes from the Mac over the cable.
 - Touchscreen `FTS3528:00 2808:1015` (`/dev/input/event12`, root:input, no ACL, so the daemon runs as root):
   multitouch protocol B, x 0..800, y 0..1280 (native portrait), 10 slots.
 - Steam Input's virtual pad `Microsoft X-Box 360 pad 0` (`event10`, ACL for deck): xpad key codes, triggers 0..255.
-- Bluetooth: the adapter supports the **peripheral role** and LE advertising (4 instances), BlueZ 5.87,
-  and the Python `dbus` and `gi` modules are installed. This is the basis for BLE HID (HOGP).
+- Bluetooth: Realtek controller (manufacturer 93), public address `B4:8C:9D:08:07:F6`. The adapter supports
+  the **peripheral role** and LE advertising (4 instances, extended advertising, 1M/2M/Coded), BlueZ 5.87
+  with LL privacy enabled through `KernelExperimental`. The adapter's own privacy is off, so advertising
+  uses the public address. Python: `dbus` (dbus-python), `gi`, and **python-dbus-next 0.2.3** (asyncio;
+  a dependency of `steamos-log-submitter`), which `deckpad.ble` uses.
+- BlueZ's D-Bus policy lets **any user** call org.bluez (register GATT apps, advertisements, agents, set
+  `Powered`), and lets root send the callbacks. So a development daemon run as `deck` can do Bluetooth.
+  `btmgmt info` works as `deck`, `btmgmt advinfo` needs root.
+- **BLE advertising interval**: BlueZ leaves it at the kernel default, **1.28 s**. macOS scans 30 ms in every
+  300 ms (System Settings too), so it heard the Deck about once every 6-13 s and Settings never listed it.
+  BlueZ only takes a per-advertisement interval with bluetoothd `-E` (experimental), which SteamOS doesn't use,
+  so the daemon (root) sets the kernel default in `/sys/kernel/debug/bluetooth/hci0/adv_{min,max}_interval`
+  (0.625 ms units) to 30-50 ms before registering. The Mac then heard 66 packets in 15 s instead of 2.
+- **BlueZ publishes its own Device Information service** (PnP ID from main.conf's `DeviceID`, default
+  `1d6b:0246:<BlueZ version>`), always, before any app's services. macOS takes the HID device's VendorID/ProductID
+  from it. Hence `DeviceID = usb:1209:0001:0200`, which needs a bluetoothd restart. bluetoothd has no `main.conf.d`.
+- **SDL on macOS puts bus 0x0003 (USB) in the GUID of Bluetooth HID devices too**, so one mapping covers both.
+- **macOS's HOGP host needs a report ID.** With Report Reference ID 0 and no IDs in the report map, BTLEServer
+  received every notification and handed it to HID (its `IOHIDUserDevice` "stats" counted 33,985 reports), and
+  HID dropped them all: only the value read at connect ever showed. With ID 1 in the BLE report map (USB keeps
+  the descriptor without one) input is live. To check this layer: `/usr/bin/log show --predicate 'process ==
+  "BTLEServer"'` (the Destroy line's third stat is the report count).
+- BlueZ also publishes a BLE MIDI service (its `midi` plugin). macOS notices it and leaves it alone.
+- **BlueZ queues GATT notifications without limit and gives no feedback.** Sending 125/s into a link that
+  carries ~42/s (15 ms interval, about 2/3 of a packet per event in practice) made input **5+ s late** after a
+  minute. `deckpad.hcimon` reads the HCI monitor channel (root; bound through libc since Python can't set
+  the channel): ACL TX packets that are our 16-byte notifications, and Number Of Completed Packets for that
+  connection. The sender keeps backlog (queued in bluetoothd/kernel + held by the controller) under 2 and
+  always sends the newest report. Without root it falls back to a fixed 20 ms, which isn't safe if macOS
+  slows the link (audio).
+- The name macOS shows is the GAP Device Name, i.e. the adapter's alias ("steamdeck"), not the advertised LocalName.
 - **GUI runtimes on SteamOS 3.9**: Qt 6.11 with QtWebEngine, QtWebSockets and the `qml6` runner
   (KDE needs them), GTK 4 through `gi` (no WebKit), tkinter. No PyQt/PySide or pygame. Flatpaks:
   Chrome, Firefox, Moonlight. `spectacle -b -n -f -o file.png` screenshots the Desktop session over SSH
@@ -171,16 +217,29 @@ companion pushes from the Mac over the cable.
     `bin/deckpad` sets `PYTHONDONTWRITEBYTECODE=1`.
 16. macOS gives up on DHCP and self-assigns `169.254.x.x` if nobody answers within a few seconds, and retries
     only later. Replugging (or unbinding and rebinding the gadget's UDC) starts a fresh DHCP round.
+17. **dbus-next 0.2.3 logs a traceback for every DBusError a handler raises**, even though it does send
+    the error reply (`SendReply.__exit__` drops `_exit`'s return value). BlueZ asks advertisements for
+    optional properties (`TxPower`) and gets one each time. `deckpad.ble` filters exactly those records.
+18. Processes started in the background over `deck.sh` (`nohup … &`, even with `setsid`) die when the SSH
+    session ends. Use `systemd-run --user --unit=… --collect -p StandardOutput=file:…` instead.
+19. CoreBluetooth from a terminal (`swift tools/blescan.swift`) needs Bluetooth permission for the app it
+    runs under (the editor or Terminal). Until it's granted the manager never reaches powered-on.
+20. **macOS caches a bonded BLE device's GATT database and IDs** and doesn't re-read them when the services
+    change (one service fewer moved the handles: reads failed with "invalid handle", SDL showed two broken
+    joysticks, the old IDs stayed). Forget the device on the Mac, `deckpad ble forget`, pair again. Keep the
+    GATT layout stable.
+21. zsh's builtin `log` shadows macOS's: use `/usr/bin/log show --predicate 'subsystem BEGINSWITH "com.apple.bluetooth"'`
+    to see what the Mac's Bluetooth stack does (scans, HID, connection intervals).
 
 ## Roadmap (next steps in order)
 
 1. **Live check**: run `scripts/testbed.sh`, press everything, and settle the open items listed under "Dev setup",
    including every button in Moonlight during a stream.
-2. **Bluetooth LE gamepad**: a HID over GATT peripheral through BlueZ's D-Bus API (GattManager1 +
-   LEAdvertisingManager1, appearance 0x03C4, HID service 0x1812, the same report descriptor as USB). It pairs
-   in macOS Bluetooth settings like any controller. Prefer BLE over classic Bluetooth HID: classic needs
-   PSM 17/19, which BlueZ's input plugin holds, and disabling that plugin would break the Deck's own Bluetooth controllers.
-   Moonlight needs the SDL mapping for its GUID too (bus 0x0005 instead of 0x0003).
+2. **Bluetooth LE gamepad, continued** (works: `hogp.py` + `ble.py`): settle the open Bluetooth items above.
+   Possible later: ask for a shorter connection interval than macOS's 15 ms (an L2CAP connection parameter
+   update; macOS logs it treats "low latency BLE HID" by VID/PID), and make the name "DeckPad" without
+   renaming the Deck. We chose BLE over classic Bluetooth HID: classic needs PSM 17/19, which BlueZ's input
+   plugin holds, and disabling that plugin would break the Deck's own Bluetooth controllers.
 3. **Gyro and touchpad in Moonlight**: Moonlight forwards motion and touchpad to Sunshine only for controllers
    SDL reports as having them, e.g. a DualShock 4 (USB `054C:09CC`). A DS4 personality would need f_hid feature
    reports (SDL's PS4 driver reads calibration and the MAC by GET_REPORT). Not needed for native Mac games

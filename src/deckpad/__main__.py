@@ -1,5 +1,6 @@
 """Command line. On the Deck: serve, screen, install, service, gadget, install-shortcut, dump, info.
-On the Mac: mapping (Moonlight/SDL setup) and companion (live Mac stats on the Deck's screen)."""
+On the Mac: mapping (Moonlight/SDL setup) and companion (live Mac stats on the Deck's screen).
+Either side: ble (Bluetooth mode and pairing of the running daemon)."""
 
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ def cmd_serve(args) -> None:
     from .daemon import Daemon, Options
 
     opts = Options(host=args.host, port=args.port, bridge=not args.no_bridge, source=args.source,
-                   imu=not args.no_imu, gadget=not args.no_gadget, net=not args.no_usb_net)
+                   imu=not args.no_imu, gadget=not args.no_gadget, net=not args.no_usb_net, ble=args.ble)
     asyncio.run(Daemon(opts).run())
 
 
@@ -172,6 +173,31 @@ def cmd_companion(args) -> None:
         pass
 
 
+def cmd_ble(args) -> None:
+    """Bluetooth LE gamepad of the running daemon: show it, set the mode, pair, forget hosts."""
+    import urllib.error
+    import urllib.request
+
+    from .companion import DEFAULT_URLS, find_daemon
+
+    base = args.url or find_daemon((DEFAULT_URLS[1], DEFAULT_URLS[0]) if sys.platform.startswith("linux") else DEFAULT_URLS)
+    if not base:
+        sys.exit("DeckPad's daemon isn't reachable (over the USB cable or on localhost); try --url")
+    body = {"status": {}, "pair": {"pair": True}, "forget": {"forget": True}}.get(args.action, {"mode": args.action})
+    req = urllib.request.Request(f"{base}/api/ble", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            status = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        sys.exit(f"{e.code}: {e.read().decode(errors='replace').strip()}")
+    except (urllib.error.URLError, OSError) as e:
+        sys.exit(f"{base}: {e}")
+    if args.action == "pair":
+        print("Pairing for 3 minutes. On the Mac: System Settings → Bluetooth → DeckPad → Connect.")
+    print(json.dumps(status, indent=2))
+
+
 def cmd_info(args) -> None:
     from . import gamepad, system, usb
     from .controller import find_hidraw
@@ -195,6 +221,8 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--no-imu", action="store_true", help="don't switch on the gyro/accelerometer")
     s.add_argument("--no-gadget", action="store_true", help="don't bring the USB gadget up at start")
     s.add_argument("--no-usb-net", action="store_true", help="no USB network link (gamepad only)")
+    s.add_argument("--ble", choices=("off", "auto", "on"),
+                   help="Bluetooth LE gamepad: auto = only while USB has no host (default: the saved mode, else off)")
     s.set_defaults(func=cmd_serve)
 
     c = sub.add_parser("screen", help="controller mode: show DeckPad full screen on the Deck")
@@ -239,6 +267,11 @@ def main(argv: list[str] | None = None) -> None:
     o.add_argument("--once", action="store_true", help="push once and exit")
     o.add_argument("--no-focus", action="store_true", help="don't switch the Deck to the companion view")
     o.set_defaults(func=cmd_companion)
+
+    b = sub.add_parser("ble", help="Bluetooth LE gamepad: status, pair, forget, or set the mode (off/auto/on)")
+    b.add_argument("action", nargs="?", default="status", choices=("status", "pair", "forget", "off", "auto", "on"))
+    b.add_argument("--url", help="daemon URL (default: localhost on the Deck, the USB link on the Mac)")
+    b.set_defaults(func=cmd_ble)
 
     i = sub.add_parser("info", help="print devices, USB state and system readings as JSON")
     i.set_defaults(func=cmd_info)

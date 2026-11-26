@@ -3,6 +3,7 @@
 Turn a Steam Deck into a **real USB gamepad** for a Mac (or any computer). Plug in a USB-C
 cable and the computer enumerates the Deck as a standard HID game controller. There's no
 streaming and no host-side driver: the Deck's own USB controller runs in device mode.
+Without the cable, the Deck can be the same gamepad over **Bluetooth LE**.
 
 The same cable also carries a small **network link** between the two machines, so
 everything else (the Deck's screen as a companion display, SSH, the test bed) works
@@ -15,7 +16,8 @@ latency measurements.
 
 > Status: working day to day. The Mac sees `DeckPad` (VID `1209`, PID `0001`) and receives
 > about 250 reports/s over high-speed USB; Moonlight uses it as a gamepad once its mapping
-> is installed. It starts at boot. Bluetooth LE is next on the roadmap.
+> is installed. It starts at boot. Over Bluetooth LE it pairs with a Mac and plays in
+> Moonlight with the same mapping, at about 40 reports/s.
 
 ## How it works
 
@@ -45,6 +47,8 @@ Steam Deck                                                    Mac
 - On the network link the daemon gives the Mac an address by DHCP, with no router and no
   DNS, so the Mac's internet traffic never goes through the Deck. Nothing in DeckPad
   needs Wi-Fi or the internet.
+- Over **Bluetooth LE** the Deck is a HID over GATT peripheral (through BlueZ, which ships
+  with SteamOS) with the same report descriptor and reports as over USB. See below.
 
 ## Requirements
 
@@ -106,6 +110,42 @@ bin/deckpad companion              # Ctrl-C to stop
 **Development**: `./scripts/deploy.sh`, `./scripts/testbed.sh` (opens the test bed in
 Chrome through an SSH tunnel over the cable), `./scripts/status.sh`, `./scripts/deck.sh`.
 They use the cable link; set `DECK_HOST` to go another way.
+
+## Bluetooth
+
+DeckPad can be the same gamepad over Bluetooth LE: no cable, and the host pairs with it
+like with any wireless controller. It's off until you turn it on:
+
+- on the Deck's screen: **Bluetooth** (on means *auto*), then **Pair**;
+- or from the Mac, over the cable: `bin/deckpad ble pair`;
+- or on the Deck: `deckpad ble pair`.
+
+Then on the Mac: System Settings → Bluetooth → **DeckPad** → Connect. macOS may list it
+under the Deck's own Bluetooth name ("steamdeck"). Pairing is "Just Works" (no PIN). The Deck accepts pairing only while the Pair window is open (3 minutes,
+and it closes as soon as a host connects). Outside that window it isn't discoverable at all,
+and a host that already paired just reconnects.
+
+| `deckpad ble …` | |
+|---|---|
+| `status` | mode, advertising, the connected host, notifications sent |
+| `auto` | Bluetooth while no host has the USB gamepad: plug in the cable and the Bluetooth host is disconnected, so it never sees two DeckPads |
+| `on` / `off` | always / never (off also powers Bluetooth down if DeckPad powered it up) |
+| `pair` | open the pairing window (turns Bluetooth to *auto* if it was off) |
+| `forget` | unpair every host DeckPad has served (also remove DeckPad on the host) |
+
+The mode is saved across restarts (`/var/lib/deckpad/settings.json`). The host sees the same
+vendor and product IDs as over USB (`deckpad install` sets BlueZ's `DeviceID` to them), and
+SDL on macOS gives it the same GUID, so Moonlight's mapping covers both.
+
+Bluetooth carries fewer updates than USB: about 40 reports a second to a Mac (macOS gives
+DeckPad a 15 ms connection interval), against about 250 over USB. BlueZ would queue anything
+faster without limit, so the daemon watches its reports leave the radio (the kernel's HCI
+monitor, as root) and keeps at most two on their way: every report is the newest state, and
+input never lags behind a queue.
+
+If DeckPad's Bluetooth services ever change (a new version, a different Device ID), a Mac
+that paired before keeps its cached copy and misbehaves (two joysticks, wrong IDs): forget
+the device on the Mac, run `deckpad ble forget`, and pair again.
 
 ## Controller mode (on the Deck)
 
@@ -169,9 +209,10 @@ Quick Access buttons still open Steam's menus on the Deck, which is also how you
 | `sudo deckpad serve` | run the daemon in the foreground (stop the service first) |
 | `deckpad dump` | print decoded controller reports (no browser needed) |
 | `deckpad info` | devices, USB state and sensor readings as JSON |
+| `deckpad ble [pair\|forget\|auto\|on\|off]` | the Bluetooth gamepad (see [Bluetooth](#bluetooth)); works from the Mac too |
 
 Installed, `deckpad` is `/home/.deckpad/bin/deckpad`; from a checkout it's `bin/deckpad`.
-`serve` options (`--source deck|steam`, `--no-bridge`, `--no-imu`, `--no-gadget`,
+`serve` options (`--source deck|steam`, `--ble off|auto|on`, `--no-bridge`, `--no-imu`, `--no-gadget`,
 `--no-usb-net`, `--host`, `--port`) go in `/etc/default/deckpad` as `DECKPAD_OPTS="..."`
 for the installed service.
 
@@ -186,16 +227,17 @@ for the installed service.
 - **Raw report**: all 64 bytes, colour-coded by field, glowing when they change; every
   bit of the button bytes, with unknown bits flagged the moment they turn on.
 - **Mac side**: the Gamepad API's view of every controller, WebHID's raw 16-byte
-  DeckPad reports, and switches for the USB bridge and its source.
+  DeckPad reports, switches for the USB bridge and its source, and the Bluetooth mode,
+  pairing and status.
 - **Latency**: Wi-Fi stream delay and true USB end-to-end delay (Deck read → Mac
   Gamepad API / WebHID), using an NTP-style clock sync between the two machines.
 - **Rumble**: both motors, durations and patterns.
 - **Steam Input pad**, **system** (battery, power, temperatures, fan, Wi-Fi), an
   **event log**, and **recording** to a JSON file for building test fixtures.
 
-## The USB report
+## The report
 
-16 bytes, no report ID: 32 buttons, then six int16 axes in HID usage order
+The same over USB and Bluetooth. 16 bytes, no report ID: 32 buttons, then six int16 axes in HID usage order
 X, Y, Z, Rx, Ry, Rz = left stick X/Y, left trigger, right stick X/Y, right trigger.
 The first 17 buttons follow the W3C standard gamepad order (A B X Y L1 R1 L2 R2 View Menu
 L3 R3 D-pad Steam), then QAM, L4 R4 L5 R5, trackpad clicks/touches and stick touches.
@@ -210,11 +252,15 @@ src/deckpad/
   gamepad.py             the gamepad the host sees: HID descriptor, packing, input mapping, SDL mapping
   usb.py                 configfs gadget (HID + NCM network) + non-blocking /dev/hidg0 writer
   usbnet.py              the cable network link: the Deck's address and a tiny DHCP server
+  hogp.py                Bluetooth LE: the HID over GATT services, advertisement, notification pacing
+  hcimon.py              Bluetooth LE: flow control from the HCI monitor (reports still on their way)
+  ble.py                 Bluetooth LE: runs that through BlueZ (GATT app, advertising, pairing agent)
+  settings.py            what the daemon keeps across restarts (Bluetooth mode, paired hosts)
   controller.py          hidraw discovery and reader
   inputs.py              touchscreen and Steam Input pad (evdev)
   daemon.py              ties it together; WebSocket protocol for the test bed and screen
   screen.py              what the Deck's screen shows, and validation of host pushes
-  server.py, websocket.py  tiny HTTP + RFC 6455 server (stdlib only), POST /api/screen
+  server.py, websocket.py  tiny HTTP + RFC 6455 server (stdlib only), POST /api/screen and /api/ble
   install.py             appliance install: systemd unit, polkit, firewalld zone, optional dev sudo rule
   moonlight.py           (Mac) add DeckPad's SDL mapping to Moonlight's settings
   companion.py           (Mac) live Mac stats pushed to the Deck's screen
@@ -236,13 +282,14 @@ The parser and USB mapping tests use a report captured from a real Deck.
 
 With the test bed running, `python3 tools/smoke.py` checks the daemon end to end and
 `swift tools/hidlisten.swift` confirms the Mac is receiving DeckPad reports over USB.
+`swift tools/blescan.swift` finds DeckPad over Bluetooth LE and lists its GATT services
+without pairing. The Bluetooth tests need python-dbus-next (on SteamOS; CI installs it).
 Hardware findings, gotchas and the detailed roadmap are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Roadmap
 
-1. **Bluetooth LE gamepad** (HID over GATT through BlueZ). The same HID descriptor, sent
-   over the air. The Deck's radio supports the peripheral role, and BlueZ plus Python
-   D-Bus bindings ship with SteamOS.
+1. **Bluetooth LE, verified with a Mac**: pairing, Moonlight's mapping for the Bluetooth
+   GUID, latency.
 2. **Gyro and touchpad in Moonlight**: Moonlight forwards motion and touchpad to the
    streaming host for controllers SDL knows to have them (DualShock 4, DualSense). A
    DualShock 4 personality over USB would carry both.

@@ -4,6 +4,19 @@ from pathlib import Path
 from deckpad import install
 
 
+# The start of SteamOS 3.9's /etc/bluetooth/main.conf.
+STEAMOS_MAIN_CONF = """[General]
+
+# Default adapter name
+#Name = BlueZ
+#DeviceID = bluetooth:1234:5678:abcd
+MultiProfile = multiple
+
+[LE]
+ScanIntervalSuspend=2240
+"""
+
+
 class InstallTextTest(unittest.TestCase):
     def test_unit_runs_installed_code_at_boot(self):
         unit = install.unit_text()
@@ -32,6 +45,23 @@ class InstallTextTest(unittest.TestCase):
     def test_dev_sudo_rule_sorts_after_steamos_wheel_rule(self):
         # Last match wins: SteamOS's sudoers.d/wheel (password required) must come first.
         self.assertGreater(install.SUDOERS.name, "wheel")
+
+    def test_bluez_device_id_goes_into_general(self):
+        conf = STEAMOS_MAIN_CONF
+        out = install.with_device_id(conf, "usb:1209:0001:0200")
+        lines = out.splitlines()
+        i = lines.index("[General]")
+        self.assertEqual(lines[i + 1:i + 3], [install.DEVICE_ID_MARK, "DeviceID = usb:1209:0001:0200"])
+        self.assertIn("#DeviceID = bluetooth:1234:5678:abcd", lines)  # the commented example stays
+        self.assertEqual(install.with_device_id(out, "usb:1209:0001:0200"), out)  # idempotent
+        self.assertEqual(install.without_device_id(out), conf)  # uninstall restores it exactly
+
+    def test_bluez_device_id_replaces_an_active_one(self):
+        out = install.with_device_id("[General]\nDeviceID = bluetooth:1:2:3\n[LE]\n", "usb:1209:0001:0200")
+        self.assertEqual([ln for ln in out.splitlines() if ln.startswith("DeviceID")], ["DeviceID = usb:1209:0001:0200"])
+
+    def test_device_id_is_the_usb_identity(self):
+        self.assertEqual(install.device_id(), "usb:1209:0001:0200")
 
     def test_firewall_zone_covers_only_the_usb_link(self):
         zone = install.zone_text("deckpad0")

@@ -212,6 +212,7 @@ class HidWriter:
         self.writes = 0
         self.errors = 0
         self.last_error: str | None = None
+        self.host_reading = False  # the last write went through
         self._next_open = 0.0
 
     def submit(self, report: bytes) -> None:
@@ -233,7 +234,9 @@ class HidWriter:
         self._next_open = now + 1.0
         try:
             self.fd = os.open(self.path, os.O_WRONLY | os.O_NONBLOCK)
-            log.info("opened %s", self.path)
+            # Without a host every write fails and the device gets reopened once a second:
+            # only the changes are worth a log line (see _flush).
+            log.debug("opened %s", self.path)
             return True
         except OSError as e:
             self.last_error = f"open: {e.strerror}"
@@ -246,6 +249,9 @@ class HidWriter:
             os.write(self.fd, self.latest)
             self.sent = self.latest
             self.writes += 1
+            if not self.host_reading:
+                self.host_reading = True
+                log.info("the USB host is reading %s", self.path)
         except BlockingIOError:
             self.waiting = True
             asyncio.get_running_loop().add_writer(self.fd, self._writable)
@@ -254,6 +260,9 @@ class HidWriter:
             self.last_error = e.strerror
             if e.errno not in (errno.ESHUTDOWN, errno.EAGAIN):
                 log.warning("write %s: %s", self.path, e)
+            elif self.host_reading:
+                log.info("the USB host stopped reading (%s)", e.strerror)
+            self.host_reading = False
             self.close()
 
     def _writable(self) -> None:

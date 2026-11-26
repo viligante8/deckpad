@@ -11,6 +11,11 @@
   Game Mode screen app can start the daemon without sudo.
 - a firewalld zone for the USB cable link (deckpad0): SteamOS's firewall rejects DHCP
   requests, so without it the Mac never gets an address on the link.
+- the Device ID in BlueZ's /etc/bluetooth/main.conf (DeviceID = usb:1209:0001:...): BlueZ
+  publishes it as the PnP ID of its Device Information service, and that's where a Bluetooth
+  host takes the gamepad's vendor and product IDs from. BlueZ's default is its own (1d6b:0246),
+  which SDL (Moonlight) wouldn't recognise. bluetoothd has no drop-in directory, so this one
+  line is edited in place (marked, and removed again by --uninstall).
 - with --dev, and only then, a sudoers rule for exactly one command: installing a new
   build from ~/deckpad (what scripts/deploy.sh does). That is root-equivalent by design,
   since it installs code that runs as root, so it's for development only. A plain
@@ -41,6 +46,9 @@ OLD_SUDOERS = (Path("/etc/sudoers.d/deckpad"),)  # earlier name, shadowed by "wh
 DEFAULTS = Path("/etc/default/deckpad")
 FIREWALL_ZONE = Path("/etc/firewalld/zones/deckpad.xml")
 PYTHON = "/usr/bin/python3"
+SETTINGS_DIR = Path("/var/lib/deckpad")  # deckpad.settings: Bluetooth mode and paired hosts
+BLUEZ_CONF = Path("/etc/bluetooth/main.conf")
+DEVICE_ID_MARK = "# Set by DeckPad (`deckpad install`): the vendor/product ID Bluetooth hosts see."
 
 
 def launcher_text() -> str:
@@ -96,6 +104,57 @@ def zone_text(ifname: str, port: int = 8765) -> str:
   <port protocol="tcp" port="{port}"/>
 </zone>
 """
+
+
+def device_id() -> str:
+    from .gamepad import PRODUCT_ID, VENDOR_ID, VERSION
+
+    return f"usb:{VENDOR_ID:04x}:{PRODUCT_ID:04x}:{VERSION:04x}"
+
+
+def with_device_id(conf: str, value: str) -> str:
+    """main.conf with DeckPad's DeviceID in [General] (replacing an active DeviceID line)."""
+    lines = [ln for ln in without_device_id(conf).splitlines()
+             if not (ln.strip().startswith("DeviceID") and ln.split("=", 1)[0].strip() == "DeviceID")]
+    ours = [DEVICE_ID_MARK, f"DeviceID = {value}"]
+    for i, ln in enumerate(lines):
+        if ln.strip() == "[General]":
+            lines[i + 1:i + 1] = ours
+            break
+    else:
+        lines = ["[General]", *ours, *lines]
+    return "\n".join(lines) + "\n"
+
+
+def without_device_id(conf: str) -> str:
+    """main.conf without the lines with_device_id adds."""
+    out, skip = [], False
+    for ln in conf.splitlines():
+        if ln == DEVICE_ID_MARK:
+            skip = True
+            continue
+        if skip and ln.startswith("DeviceID"):
+            skip = False
+            continue
+        skip = False
+        out.append(ln)
+    return "\n".join(out) + ("\n" if conf.endswith("\n") else "")
+
+
+def _bluez_device_id(present: bool) -> str | None:
+    """Add (or remove) DeckPad's DeviceID in BlueZ's config. Restarts bluetoothd if it changed."""
+    try:
+        old = BLUEZ_CONF.read_text()
+    except FileNotFoundError:
+        return None
+    new = with_device_id(old, device_id()) if present else without_device_id(old)
+    if new == old:
+        return None
+    _write(BLUEZ_CONF, new, 0o644)
+    # Only takes effect at bluetoothd's start. Connected Bluetooth devices reconnect.
+    subprocess.run(["systemctl", "try-restart", "bluetooth.service"])
+    return (f"BlueZ Device ID {device_id()} in {BLUEZ_CONF} (bluetoothd restarted)" if present
+            else f"BlueZ Device ID removed from {BLUEZ_CONF} (bluetoothd restarted)")
 
 
 def _firewall_reload() -> None:
@@ -176,6 +235,8 @@ def install(source: Path, user: str, dev: bool, start: bool = True) -> list[str]
         _write(FIREWALL_ZONE, zone_text(NET_IFNAME_PATTERN.replace("%d", "0")), 0o644)
         _firewall_reload()
         done.append("firewalld zone 'deckpad' for the USB link (DHCP, SSH, the daemon's port)")
+    if (step := _bluez_device_id(True)):
+        done.append(step)
     if dev:
         text = sudoers_text(user, home)
         tmp = SUDOERS.with_name(".zz-deckpad.check")  # sudo ignores files with a dot
@@ -204,11 +265,23 @@ def uninstall() -> list[str]:
     subprocess.run(["systemctl", "disable", "--now", "--quiet", UNIT_NAME])
     for f in (UNIT, POLKIT, SUDOERS, *OLD_SUDOERS, FIREWALL_ZONE):
         f.unlink(missing_ok=True)
+    _bluez_device_id(False)
     shutil.rmtree(PREFIX, ignore_errors=True)
+    shutil.rmtree(SETTINGS_DIR, ignore_errors=True)
     subprocess.run(["systemctl", "daemon-reload"])
     _firewall_reload()
-    return ["daemon stopped and disabled", f"removed {UNIT}, {POLKIT}, {SUDOERS}, {FIREWALL_ZONE} and {PREFIX}",
+    return ["daemon stopped and disabled",
+            f"removed {UNIT}, {POLKIT}, {SUDOERS}, {FIREWALL_ZONE}, {PREFIX} and {SETTINGS_DIR}",
+            f"removed DeckPad's DeviceID from {BLUEZ_CONF}",
+            "Bluetooth hosts stay paired in BlueZ: `deckpad ble forget` before uninstalling removes them",
             "the USB gadget stays until reboot or `deckpad gadget down`"]
+
+
+def _has_device_id() -> bool | None:
+    try:
+        return f"DeviceID = {device_id()}" in BLUEZ_CONF.read_text().splitlines()
+    except OSError:
+        return None
 
 
 def check() -> dict:
@@ -230,4 +303,5 @@ def check() -> dict:
         "polkit": polkit,
         "firewall_zone": FIREWALL_ZONE.is_file(),
         "dev_sudo": SUDOERS.exists(),
+        "bluez_device_id": _has_device_id(),
     }
