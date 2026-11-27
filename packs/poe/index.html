@@ -12,9 +12,11 @@
     <button data-tab="session" aria-selected="true"><i>⏱</i><b>Session</b></button>
     <button data-tab="item"><i>◆</i><b>Item</b></button>
     <button data-tab="economy"><i>⚖</i><b>Economy</b></button>
+    <button data-tab="wealth"><i>◈</i><b>Wealth</b></button>
     <button data-tab="character"><i>☗</i><b>Character</b></button>
     <button data-tab="leveling"><i>⇡</i><b>Leveling</b></button>
     <button data-tab="tools"><i>✦</i><b>Tools</b></button>
+    <button data-tab="web"><i>◎</i><b>Web</b></button>
     <span class="grow"></span>
     <div class="status" id="status"><span class="dot"></span><span id="status-text">connecting</span></div>
   </nav>
@@ -65,6 +67,10 @@
       </div>
     </section>
 
+    <section class="tab ch-tab" data-tab="wealth">
+      <div class="ch wl" id="wealth"></div>
+    </section>
+
     <section class="tab lv-tab" data-tab="leveling">
       <div class="lv" id="leveling"></div>
     </section>
@@ -75,6 +81,10 @@
 
     <section class="tab ch-tab" data-tab="character">
       <div class="ch" id="character"></div>
+    </section>
+    <!-- DeckPad's browser view sits over this area (screen.qml), keeping its page while other tabs show. -->
+    <section class="tab web-tab" data-tab="web">
+      <div class="webdock" id="webdock"><span>Web pages open here on the Deck: links from the other tabs, and the Sites page.</span></div>
     </section>
   </main>
   <div class="prompt" id="prompt" hidden></div>

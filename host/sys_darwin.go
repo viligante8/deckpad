@@ -96,7 +96,11 @@ func (c *clipWatcher) poll() (string, bool) {
 
 func pressChord(codes []uint16) error { return errNoPress }
 
-func readClipboard() (string, bool) { return "", false }
+// readClipboard: the text on the clipboard now (pbpaste).
+func readClipboard() (string, bool) {
+	out, err := exec.Command("pbpaste").Output()
+	return string(out), err == nil
+}
 
 func writeClipboard(text string) error { return errNoPress }
 

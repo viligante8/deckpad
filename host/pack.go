@@ -43,7 +43,7 @@ type Manifest struct {
 	Buttons     map[string]string   `json:"buttons,omitempty"`   // Deck button → action name, taken from the game while the pack shows
 	Press       []string            `json:"press,omitempty"`     // key chords the pack may press on the gaming PC
 	Paste       bool                `json:"paste,omitempty"`     // may put text on the PC's clipboard to paste it (then restored)
-	Browse      []string            `json:"browse,omitempty"`    // hosts the Deck's browser may open for this pack (subdomains too)
+	Bookmarks   []Bookmark          `json:"bookmarks,omitempty"` // sites the Deck's browser view lists on its Sites page (sites.go)
 	Files       map[string]FileRoot `json:"files,omitempty"`     // folders on the gaming PC the pack may list and read (files.go)
 	Services    []string            `json:"services,omitempty"`  // hub services the pack uses: "pob" (Path of Building, pob.go)
 }
@@ -86,9 +86,14 @@ func (m *Manifest) validate() error {
 			}
 		}
 	}
-	for _, h := range append(append([]string{}, m.Network...), m.Browse...) {
+	for _, h := range m.Network {
 		if h == "" || strings.ContainsAny(h, "/:*") {
-			return fmt.Errorf("network and browse entries are host names, got %q", h)
+			return fmt.Errorf("network entries are host names, got %q", h)
+		}
+	}
+	for i, b := range m.Bookmarks {
+		if err := b.validate(); err != nil {
+			return fmt.Errorf("bookmarks[%d]: %w", i, err)
 		}
 	}
 	for b, action := range m.Buttons {

@@ -19,5 +19,13 @@
   },
   "services": ["pob"],
   "network": ["poe.ninja", "pathofexile.com", "poeprices.info", "poe2wiki.net"],
-  "browse": ["poe2wiki.net", "poe2db.tw", "pathofexile.com", "poecdn.com", "poe.ninja", "craftofexile.com", "cloudflare.com", "jsdelivr.net", "googleapis.com", "gstatic.com"]
+  "bookmarks": [
+    {"name": "Trade", "url": "https://www.pathofexile.com/trade2", "note": "needs you signed in"},
+    {"name": "poe.ninja economy", "url": "https://poe.ninja/poe2/economy"},
+    {"name": "poe.ninja builds", "url": "https://poe.ninja/poe2/builds"},
+    {"name": "PoE 2 Wiki", "url": "https://www.poe2wiki.net/"},
+    {"name": "PoE2DB", "url": "https://poe2db.tw/us/"},
+    {"name": "Maxroll", "url": "https://maxroll.gg/poe2", "note": "build guides"},
+    {"name": "r/PathOfExile2", "url": "https://www.reddit.com/r/PathOfExile2/"}
+  ]
 }

@@ -1,12 +1,14 @@
 // The Tools tab: references that are a tap away instead of a browser away. Exile-UI's data (exileui/,
 // from exileui-sync.mjs) for Betrayal, timeless jewels and search strings; poewiki.net for everything else.
 //
-//   Wiki      search poewiki (touch keyboard, or one tap for your zone, the item you copied, your main skill);
+//   Wiki      search poewiki (touch keyboard with its title suggestions, or one tap for your zone, the item you
+//             copied, your main skill, a recent search);
 //             a page's opening section shows here, the whole page in the Deck's browser view
 //   Betrayal  each syndicate member's reward per division (Exile-UI's sheet; normal leagues, not Ruthless)
 //   Jewels    copy a timeless jewel: what it turns each notable into, socket by socket (Exile-UI's seed explorer)
 //   Search    search strings (Exile-UI's, and yours): tap one and the PC pastes it into the game's search
 //   Lab       today's layout on poelab.com, in the Deck's browser view (poelab is behind a browser check)
+//   Sites     the Deck's browser view on the hub's Sites page: the packs' bookmarks (pack.json)
 
 import { deck } from '/sdk/deckpad.js';
 import { keyboard } from './keyboard.js';
@@ -31,10 +33,11 @@ export function init(el, { variant, toast, ctx }) {
   game = variant === 'poe2' ? 'poe2' : 'poe1';
   note = toast ?? note;
   context = ctx ?? context;
-  root.innerHTML = `<nav class="ch-nav" id="tl-nav">${VIEWS.map((v) => `<button data-v="${v.toLowerCase()}">${v}</button>`).join('')}</nav>
+  root.innerHTML = `<nav class="ch-nav" id="tl-nav">${VIEWS.map((v) => `<button data-v="${v.toLowerCase()}">${v}</button>`).join('')}<button data-act="sites">Sites</button></nav>
     <div class="tl-body" id="tl-body"></div>`;
   root.addEventListener('click', onClick);
   render();
+  deck.store.get(`wiki-recent-${game}`).then((r) => { recent ??= r ?? []; if (view === 'wiki' && !wResults && !wPage) render(); }, () => {});
 }
 
 export function open(v = view) {
@@ -57,8 +60,30 @@ let wResults = null;   // [{title, url}]
 let wPage = null;      // {title, html, url}
 let wScroll = 0;
 
+let recent = null;     // the last wiki searches, newest first (hub store, per game)
+
+// Suggestions while typing: poewiki's own title search (prefix match, redirects included); before any
+// typing, what you're likely after: your zone, item, skill, then recent searches.
+async function wikiSuggest(q) {
+  if (!q) {
+    recent ??= (await deck.store.get(`wiki-recent-${game}`).catch(() => null)) ?? [];
+    const c = context();
+    const now = [c.zone && { value: c.zone, hint: 'zone' }, c.item && { value: c.item, hint: 'item' }, c.skill && { value: c.skill, hint: 'skill' }].filter(Boolean);
+    return [...now, ...recent.filter((r) => !now.some((n) => n.value === r)).map((r) => ({ value: r, hint: 'recent' }))];
+  }
+  const r = await deck.fetch(`${WIKI}/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&namespace=0&limit=6&redirects=resolve&format=json`);
+  const [, titles] = await r.json();
+  return titles;
+}
+
+function remember(q) {
+  recent = [q, ...(recent ?? []).filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 8);
+  deck.store.set(`wiki-recent-${game}`, recent).catch(() => {});
+}
+
 async function wikiSearch(q) {
   wq = q;
+  remember(q);
   wPage = null;
   wResults = 'loading';
   render();
@@ -106,7 +131,8 @@ function renderWiki(body) {
         <div class="wk-pager"><button data-scroll="-1">▲</button><button data-scroll="1">▼</button></div></div>`
       : wResults === 'loading' ? '<div class="muted">Searching…</div>'
       : wResults ? `<div class="plist">${wResults.map((r, i) => `<button class="prow" data-res="${i}"><b>${esc(r.title)}</b></button>`).join('') || '<div class="muted">Nothing found</div>'}</div>`
-      : '<div class="item-empty"><b>poewiki, a tap away</b><span>Type a search, or tap the zone you\'re in, the item you copied or your main skill.</span></div>'}`;
+      : `<div class="item-empty"><b>The wiki, a tap away</b><span>Tap the search: a few letters and the wiki's own suggestions. Or tap the zone you're in, the item you copied or your main skill.</span>
+          ${recent?.length ? `<div class="wk-recent">${recent.map((r) => `<button class="chip btn" data-q="${esc(r)}">${esc(r)}</button>`).join('')}</div>` : ''}</div>`}`;
   const t = $('#wk-text', body);
   if (t) t.scrollTop = wScroll;
 }
@@ -241,7 +267,7 @@ async function onClick(e) {
   if (d.v) { view = d.v; render(); return; }
   // wiki
   if (d.act === 'type') {
-    const q = await keyboard({ title: 'Search poewiki', value: wq });
+    const q = await keyboard({ title: `Search ${WIKI.replace(/^https?:\/\/(www\.)?/, '')}`, value: '', suggest: wikiSuggest });
     if (q) wikiSearch(q);
   } else if (d.q) wikiSearch(d.q);
   else if (d.res) wikiPage(wResults[Number(d.res)]);
@@ -270,11 +296,13 @@ async function onClick(e) {
     const text = await keyboard({ title: 'Search string (what the PC pastes)', value: '' });
     if (!text) return;
     const name = await keyboard({ title: 'Name for it', value: text }) || text;
-    const group = await keyboard({ title: 'Group', value: Object.keys(searches)[0] ?? 'mine' }) || 'mine';
+    const group = await keyboard({ title: 'Group', value: '', suggest: (q) => Object.keys(searches).filter((g) => g.toLowerCase().includes(q.toLowerCase())) }) || 'mine';
     (searches[group] ??= []).push({ name, text });
     await saveSearches();
     render();
   }
   // lab
   else if (d.act === 'poelab') window.open('https://www.poelab.com/');
+  // the browser view, on the hub's Sites page (the packs' bookmarks)
+  else if (d.act === 'sites') window.open(`${location.origin}/sites`);
 }

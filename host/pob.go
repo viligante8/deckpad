@@ -33,7 +33,7 @@ import (
 //go:embed pob/worker.lua
 var pobWorker []byte
 
-var hubServices = []string{"pob"}
+var hubServices = []string{"pob", "ggg", "wealth"}
 
 var pobCommands = []string{"import", "load", "select", "sheet", "compare", "decode", "refresh"}
 

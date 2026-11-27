@@ -63,6 +63,8 @@ The README covers what the project is and how to use it.
 | Gaming PC | `vitopc` (Windows 11 25H2), reached over the owner's WireGuard VPN (~60 ms; the PC sees the Mac as the VPN's NAT address, so it can't connect back). SSH: `ssh vitopc` (user `vilig`, key `~/.ssh/vitopc`, entry in `~/.ssh/config`; Windows OpenSSH, admin, shell `cmd`). PoE 1: `H:\SteamLibrary\steamapps\common\Path of Exile`, PoE 2: `F:\SteamLibrary\steamapps\common\Path of Exile 2` (`PathOfExileSteam.exe`). Awakened PoE Trade runs there. |
 | deckhost | Hub: `dist/deckhost install hub --reverse vitopc` (2026-11-26): LaunchAgent `com.deckpad.hub` running `dist/deckhost` from this checkout (packs live from `packs/`), log `~/.deckpad/hub.log`; it keeps `ssh -R 127.0.0.1:8767` to the PC, and serves the Deck's browser view as a proxy on port 8769 (pack.json `browse` hosts; the screen app is started with `--proxy-server`). Agent: `%LOCALAPPDATA%\DeckPad\deckhost.exe install --hub 127.0.0.1`, task "DeckPad agent", log `agent.log` next to it, with a **Defender exclusion** for that folder (gotcha 22). Update the PC: `deckhost.exe uninstall`, `scp dist/deckhost.exe vitopc:AppData/Local/DeckPad/`, `deckhost.exe install --hub 127.0.0.1`. |
 | PoB / leveling | The hub's `pob` service runs `~/dev/PathOfBuilding` (PoB 2.69, unmodified) with Homebrew's LuaJIT through `host/pob/worker.lua` (~2-7 s to start, kept running; the last build is in `~/.deckpad/data/pob/poe1/last.json`). `~/dev/PathOfBuilding-PoE2` for PoE 2 (same worker, its own process). The account is in the hub store (`account-poe1`, from PoB's `lastAccountName` on the PC). Cloned 2026-11-26: `~/dev/exile-leveling`, `~/dev/Exile-UI`, `~/dev/Exiled-Exchange-2`, `~/dev/PathOfBuilding-PoE2`. Hub store per pack in `~/.deckpad/data/<pack>/` (build, account, maps history, map-info ranks, search strings, guide progress). |
+| GGG API | The owner's OAuth app `pathofexilebuildpricer` (confidential client; grants `authorization_code`, `client_credentials`, **no refresh token**, so a sign-in lasts GGG's 28 days; redirect `https://www.vito.codes/poe/oauth`, the owner's site, which checks its own state). Credentials in `~/.deckpad/ggg.json` (0600: client id, secret copied from `~/dev/CraftOfExileAPI/.env`, redirect, contact from `~/dev/poe-trade-mcp/.env`); token in `~/.deckpad/ggg-token.json` (0600). The same app runs the stash-river collector (`client_credentials`, `service:psapi`). GGG takes no new app registrations at the moment. |
+| Wealth worker | `host/wealth` (Rust, Exilence CE NG's `domain` + `ninja` crates by git tag) built with Homebrew's rustup (`cargo build --release`); the hub finds `host/wealth/target/release/deckpad-wealth`. |
 | GitHub | Not pushed yet. The owner creates an empty repo; then `git remote add origin <url> && git push -u origin main`. |
 
 **Verified end to end:** the Mac enumerates `DeckPad` (VID `0x1209`, PID `0x0001`, bcdDevice
@@ -259,6 +261,24 @@ companion pushes from the Mac over the cable.
     which is the order that resolves it; anything else gives "undefined is not an object" in the bundle.
 27. **poelab.com is behind a Cloudflare check**: no automated fetching (the Deck opens it in the browser view).
 28. **Two quick store writes to one key** shared a temp file and the second failed (fixed: a temp file per write).
+29. **QtWebEngine forgets everything by default** (Qt 6's default profile is off-the-record), so a sign-in in the browser
+    view was gone the next launch. `screen.qml` uses a named `WebEngineProfile`. Qt 6.9+ asks for `WebEngineProfilePrototype`,
+    but its `instance()` bound straight into a view came out off-the-record on SteamOS's Qt 6.11 (it only worked with the
+    view created later, in a Loader): checked with two runs of a probe page and a cookie.
+30. **GGG's developer policy** (pathofexile.com/developer/docs, read 2026-11-26): undocumented endpoints are off limits
+    (reverse engineering, ToS 7i), which rules out the POESESSID `character-window` stash endpoint and Wealthy Exile's private
+    API; input automation must be one action per manual key press, with **no timers, file-change or screen triggers**. The
+    Session tab's `/kills` (typed after each map, triggered by the log) breaks that rule: it's off by default and should go.
+    Reading the log or clipboard is allowed only while the user knows it's happening.
+32. **GGG's rate limits are paced by `host/ggglimit.go`**, a port of CraftOfExileAPI's `TradeRateLimiter` (per policy, rule
+    families merged, the `-State` counts adopted because the website counts too, restrictions and Retry-After honoured, a slot
+    taken before sending, waits instead of failing, state kept in `~/.deckpad/ggg-ratelimit.json`). The first version paced
+    crudely and gave up on a 4-minute wait mid-snapshot. Observed for the owner's account (2026-11-26): stash tabs **15 per 10 s,
+    30 per 300 s**; the stash list 10 per 15 s, 30 per 60 s. A map stash's children are one request each, so a big snapshot
+    spans several 5-minute windows: choose fewer tabs (Wealth → Stash tabs) to make it quicker. Never curl GGG outside it.
+31. **curl gets 403 from pathofexile.com and poe.ninja pages** (Cloudflare's browser check), including GGG's OAuth authorize
+    page. That's not a block on DeckPad: the Deck's browser view passes the check, and the API hosts (api.pathofexile.com,
+    poe.ninja's `/poe1/api/…`) answer programs.
 
 ## Roadmap (next steps in order)
 
@@ -333,6 +353,57 @@ renders at 1280×800), not yet by hand on the Deck:
   waystones uses the PoE 1 parser with Exile-UI's PoE 2 mod list (its `Mapinfo_Parse2` differs): check with a real one.
 - `packs/poe` now detects only `*/Path of Exile/*`, `packs/poe2` only `*/Path of Exile 2/*` (tested).
 
+**Wealth, the browser view, typing (2026-11-26)**, owner's picks: "wealthyexile and other wealth/stash tracking" (after a
+Reddit post of a desk screen showing a Wealthy Exile total, div/hour, sparkline, top stacks, per-tab totals and the session's
+gain), "all sites seem blocked" in the browser view, and "the wiki needs autocomplete… make it as steamdeck accessible as possible".
+- Wealth tab (PoE 1; GGG's API has no PoE 2 stashes, and neither does Wealthy Exile): the hub's `ggg` service signs in with the
+  owner's OAuth app (`ggg.go`, authorization code + PKCE + secret); the sign-in happens in the Deck's browser view, and
+  `screen.qml` catches GGG's redirect by its state (`dp1.…`) before it reaches the redirect site and hands the code to the hub.
+  The `wealth` service (`wealth.go`) reads the chosen tabs (folders opened up, children by their parent's path, as Exilence
+  does), prices them with the Rust worker (Exilence CE's own matching and poe.ninja tables), and keeps `wealth-latest` and
+  `wealth-history-<league>` in the pack's store; automatic every 20 min (5 to 60) while PoE runs. The page: total in div, last
+  hour (Exilence's income rule), the session's gain (snapshots without a 90-min pause), the Divine price, a goal with hours at
+  the session's pace, a chart (session, 24 h, league), the biggest stacks and tab values; Items (60 most valuable, trend, listings)
+  and Stash tabs (league, automatic, which tabs). GGG requests are paced from its rate-limit headers, one under each limit.
+  Wealthy Exile itself is a bookmark (its data is behind its own login and private API). Verified: hub tests (sign-in against a
+  fake GGG, snapshot flow), the worker against live poe.ninja (11,498 Covens prices, Divine 156c), the page headless with made-up
+  snapshots. **Not yet**: signing in on the Deck, a real snapshot, the rate limits GGG actually gives the stash endpoints.
+- Web tab (owner: "nest the webview in the companion layout… switch tabs and come back to where I was"): the pack posts
+  {deckpad:'browser', show, rect} to the screen page, which adds its frame's offset and tells `screen.qml` with a console line
+  (`deckpad:browser {…}`, accepted only from the screen page's own script); the browser view then sits over the pack's
+  `#webdock`, hidden but loaded while other tabs show. `window.open` from any tab (APT's frame too) loads there and the app
+  asks the pack to switch to Web. Pages that don't dock get the full-screen view with Close, as before.
+- Paste (owner: "i use 1password and typing a password on the deck sucks"): "📋 Paste" in the browser bar puts the Mac's
+  clipboard into the focused field (hub `POST /deck/clipboard`: pbpaste, Deck and Mac only, refused with a web Origin, never
+  kept or logged; the insert runs in an isolated JS world). Copy in 1Password on the Mac, or on the phone via Universal
+  Clipboard. Verified on the Deck with a probe (a React-style input listener sees it).
+- The pack's frame in the screen page needs `allow-popups-to-escape-sandbox`: a sandboxed popup can't load a page sending
+  Cross-Origin-Opener-Policy (pathofexile.com, Cloudflare's check) and shows ERR_BLOCKED_BY_RESPONSE ("is blocked").
+- Item tab's PoB strip (owner: "not very usable/readable, it overflows"): a 2×2 card of PoB's headline stats (number over
+  the stat's name, PoB's percent), placed from APT's own `.deck-bar-right` so it sits just above Trade/Search in the results
+  column and covers none of APT's buttons; tapped, an opaque panel with one slot's lines in two columns.
+- Wealth progress: its own line under the tabs, with GGG's rate-limit wait counted down (the hub sends `waitUntil`).
+- **Learned from Wealthy Exile** (the owner's saved WE stash page, 2026-11-26): WE uses GGG OAuth (client `wealthyexile`) under
+  the same account limits (its code embeds GGG's table: stash 15/10 s + 30/300 s, stash list 10/15 s + 30/60 s), counts a Unique
+  stash as 24 reads and everything else as 1, syncs priority tabs first and hourly on its server. A **map stash is one read**:
+  GGG's answer lists its sub-tabs with `metadata.items` (count) and `metadata.map` {section `tier16`/`unique`, name}, not in
+  GGG's docs but seen live; WE values "Map (Tier 16) × 55". DeckPad now does the same (tier at the median poe.ninja price of
+  that tier's maps, an estimate: WE showed T16 at 3c where poe.ninja's cheapest T16 was 5c; unique maps by name). Default
+  tabs: everything that costs one read (24 tabs → 24 reads, one burst); a Unique stash is opt-in, re-read hourly, its items
+  kept on the Mac (`wealth-cache-<league>`) and re-priced every snapshot. The first full snapshot (17.4 div) matched WE's 17 div.
+  WE's views copied for the Deck: value / per-hour chart, breakdown by kind (poe.ninja category) or tab in div or %, items
+  searched/sorted/by kind with ✕ to leave one out of the totals (WE's unticked items; `ignore` in wealth-settings), a
+  snapshot list with outliers removable, the exact time of the last update.
+- poe.ninja limits too: each fresh wealth worker fetches ~40 overviews; starting several in a row for tests got a 429. Test
+  pricing through the running hub (its worker caches 10 min with ETags), not with new worker processes.
+- Browser view: any site now (the proxy's per-pack allowlist was what "blocked" everything; pack `fetch` stays limited to
+  `network`); a profile on disk, so sign-ins stay; a "★ Sites" button and Tools → Sites (pack.json `bookmarks`, the hub's
+  `/sites`); a finger keyboard injected into pages (`shell/touchkeys.js`) for sign-in forms and search boxes.
+- Typing: the pack's keyboard (`keyboard.js`) takes `suggest` (a row of 6 suggestions, tap one to finish) and `live`. The wiki
+  search suggests poewiki's own titles as you type ("storm b" → Storm Burst) and, before typing, your zone, item, skill and
+  recent searches; search-string groups suggest existing ones; APT's text fields (settings, map search) open it too, typing live.
+  Not yet by finger on the Deck.
+
 **Rebuilding the bundles** after `git pull --ff-only` in the checkouts (Node through nvm):
 - Awakened PoE Trade: `cd packs/poe/engine && npm install && npm run build` regenerates `packs/poe/apt/` (code, CSS,
   data with the index files APT's build makes). `packs/poe/tests/apt-smoke.html` and `apt-ui.html` (served by the
@@ -341,6 +412,9 @@ renders at 1280×800), not yet by hand on the Deck:
   `packs/poe2/tests/ee2-ui.html?item=…` checks it.
 - exile-leveling: `cd packs/poe/leveling-engine && npm install && npm run build` (its tree seeding downloads GGG's
   skilltree-export once, cached in `.cache/`).
+- Exilence CE (the wealth worker's pricing): bump the tag in `host/wealth/Cargo.toml` to a new release, `cd host/wealth && cargo
+  build --release`, then restart the hub. `packs/poe/tests/wealth-ui.html` (`?view=items|tabs`, `?signin`) renders the Wealth tab
+  with made-up snapshots.
 - Exile-UI: `node packs/poe/exileui-sync.mjs` (zone layouts, map tracking, map-info, Betrayal, timeless jewels,
   search strings, the leveling guides and icons). It reads a few definitions from its AutoHotkey modules by
   pattern and stops with an error if Exile-UI changes them.

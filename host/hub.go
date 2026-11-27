@@ -77,19 +77,22 @@ type clipEvent struct {
 type Hub struct {
 	opt HubOptions
 
-	mu       sync.Mutex
-	packs    map[string]*Pack
-	agents   map[*agentConn]bool
-	games    map[string]Running
-	logs     map[string][]string
-	logFile  map[string]string
-	clients  map[string]map[*sseClient]bool
-	clip     map[string]clipEvent
-	active   string
-	deckKick chan struct{}
-	pressID  int64
-	pressed  map[int64]chan Msg // press and files answers the HTTP handlers wait for
-	pobs     map[string]*PoB    // the pob service, per game
+	mu         sync.Mutex
+	packs      map[string]*Pack
+	agents     map[*agentConn]bool
+	games      map[string]Running
+	logs       map[string][]string
+	logFile    map[string]string
+	clients    map[string]map[*sseClient]bool
+	clip       map[string]clipEvent
+	active     string
+	deckKick   chan struct{}
+	pressID    int64
+	pressed    map[int64]chan Msg      // press and files answers the HTTP handlers wait for
+	pobs       map[string]*PoB         // the pob service, per game
+	ggg        *GGG                    // the ggg service: Path of Exile's API with your sign-in (ggg.go)
+	wealth     map[string]*wealthState // the wealth service, per pack (wealth.go)
+	wealthProc *wealthWorker
 }
 
 func newHub(opt HubOptions) *Hub {
@@ -147,6 +150,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	go h.announce(ctx)
 	go h.deckLoop(ctx)
 	go h.runProxy(ctx)
+	go h.wealthLoop(ctx)
 	for pack, file := range h.opt.SimLogs {
 		go h.simulate(ctx, pack, file)
 	}
@@ -508,6 +512,16 @@ func (h *Hub) routes() http.Handler {
 		http.Redirect(w, r, "/packs/"+r.PathValue("id")+"/", http.StatusFound)
 	})
 	mux.HandleFunc("GET /packs/{id}/{path...}", h.packFile)
+	mux.HandleFunc("GET /sites", h.sites)
+	mux.HandleFunc("POST /deck/clipboard", h.deckClipboard)
+	mux.HandleFunc("GET /ggg/signin", h.gggSignin)
+	mux.HandleFunc("GET /ggg/callback", h.gggCallback)
+	mux.HandleFunc("GET /api/packs/{id}/ggg/status", h.gggStatus)
+	mux.HandleFunc("GET /api/packs/{id}/ggg/api/{path...}", h.gggAPI)
+	mux.HandleFunc("GET /api/packs/{id}/wealth/status", h.wealthStatus)
+	mux.HandleFunc("POST /api/packs/{id}/wealth/snapshot", h.wealthSnapshotNow)
+	mux.HandleFunc("GET /api/packs/{id}/wealth/tabs", h.wealthTabs)
+	mux.HandleFunc("GET /api/packs/{id}/wealth/leagues", h.wealthLeagues)
 	mux.HandleFunc("GET /api/packs", h.listPacks)
 	mux.HandleFunc("GET /api/packs/{id}/events", h.events)
 	mux.HandleFunc("POST /api/packs/{id}/fetch", h.fetch)

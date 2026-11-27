@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Wealth tab with made-up snapshots</title>
+<link rel="stylesheet" href="../style.css">
+<body>
+<main style="padding: 14px; height: 100vh; box-sizing: border-box; display: flex">
+  <section class="tab ch-tab active" style="flex: 1; display: flex"><div class="ch wl" id="wealth"></div></section>
+</main>
+<script type="module">
+// The Wealth tab (wealth.js) on its own, with the hub's wealth service and store answered here:
+//   http://127.0.0.1:8766/packs/poe/tests/wealth-ui.html            overview
+//   …/wealth-ui.html?view=items | ?view=tabs | ?signin              the other views
+const q = new URLSearchParams(location.search);
+const now = Math.floor(Date.now() / 1000);
+const D = 156;
+// Three hours of 20-minute snapshots, a pause before them (an older session), climbing ~9 div an hour.
+const history = [];
+for (let i = 0; i < 6; i++) history.push({ t: now - 30 * 3600 + i * 1200, c: (180 + i * 1.5) * D, d: D });
+for (let i = 0; i <= 9; i++) history.push({ t: now - (9 - i) * 1200, c: (196 + i * 3 + (i % 3 === 1 ? -1.5 : 0)) * D, d: D });
+const tabs = [
+  { id: 'c', name: 'Currency', type: 'CurrencyStash', colour: 'c8a46a' }, { id: 'f', name: 'Fragments', type: 'FragmentStash', colour: '6b8cff' },
+  { id: 's', name: 'Scarabs', type: 'QuadStash', colour: '4fbf67' }, { id: 'u', name: 'Uniques', type: 'UniqueStash', colour: 'af6025' },
+  { id: 'd', name: 'Div cards', type: 'DivinationCardStash', colour: '9bb' }, { id: 'm', name: 'Maps T16', type: 'MapStash', colour: 'aaa' },
+  { id: 'e', name: 'Essence', type: 'EssenceStash', colour: '8b5cf6' }, { id: 'g', name: 'Gems', type: 'PremiumStash', colour: '1ba29b' },
+  { id: 'x', name: 'Dump 1', type: 'QuadStash', colour: '555' }, { id: 'y', name: 'Dump 2', type: 'QuadStash', colour: '555' },
+];
+const values = { c: 128 * D, f: 31 * D, s: 22 * D, u: 18 * D, d: 9 * D, m: 7 * D, e: 4 * D, g: 3 * D, x: 1.2 * D, y: 0.8 * D };
+const CAT = { c: 'currency', f: 'fragments', s: 'scarabs', u: 'unique-accessories', g: 'skill-gems', d: 'divination-cards' };
+const row = (name, stack, unit, extra = {}) => ({ name, typeLine: name, icon: '', frameType: 5, stack, unit, total: stack * unit, trend: extra.trend ?? 3, listings: 400,
+  tab: extra.tab ?? 'c', category: CAT[extra.tab ?? 'c'], key: name, ...extra });
+const top = [
+  row('Divine Orb', 102, D, { trend: -4 }), row('Mirror Shard', 2, 6825, { trend: 12 }), row("Reliquary Key: Covens", 3, 1100, { tab: 'f' }),
+  row('Chaos Orb', 2380, 1), row("Mageblood", 1, 1400, { frameType: 3, tab: 'u', trend: -9 }), row('Titanic Scarab of Treasures', 14, 95, { tab: 's' }),
+  row("Hinekora's Lock", 1, 1200, { tab: 'c' }), row('Exalted Orb', 210, 4.2), row('Awakened Empower Support', 1, 620, { frameType: 4, level: 5, quality: 20, corrupted: true, tab: 'g' }),
+  row('The Apothecary', 3, 160, { frameType: 6, tab: 'd' }), row('Orb of Annulment', 41, 9.5), row('Valdo\'s Puzzle Box', 8, 40, { tab: 'f' }),
+];
+const latest = { at: new Date((now - 140) * 1000).toISOString(), league: 'Covens', total: history.at(-1).c, divine: D,
+  tabs: tabs.map((t) => ({ ...t, selected: true, readAt: new Date((now - (t.type === 'MapStash' ? 2400 : 140)) * 1000).toISOString() })), values, rows: top, items: 2412 };
+const store = { 'wealth-settings': { league: 'Covens', minutes: 20, goal: { name: 'Mageblood', div: 300 } }, 'wealth-latest': latest, 'wealth-history-covens': history };
+const signedIn = !q.has('signin');
+const answers = {
+  '/wealth/status': () => ({ busy: q.has('busy'), progress: q.has('busy') ? 'Tab 19 of 25: Unique' : '', waitUntil: q.has('busy') ? new Date(Date.now() + 161000).toISOString() : null, error: '', minutes: 20, signedIn, worker: true, last: latest.at }),
+  '/wealth/leagues': () => ({ leagues: ['Covens', 'Hardcore Covens', 'Standard', 'Hardcore'] }),
+  '/wealth/tabs': () => tabs.map((t, i) => ({ ...t, index: i, selected: i < 8 && t.type !== 'UniqueStash', reads: t.type === 'UniqueStash' ? 24 : t.type === 'MapStash' ? 27 : 1, guess: t.type === 'UniqueStash' })),
+};
+const realFetch = window.fetch;
+window.fetch = async (u, init = {}) => {
+  const path = String(u).replace(/^.*\/api\/packs\/poe/, '').split('?')[0];
+  if (path.startsWith('/store/')) {
+    const key = path.slice(7);
+    if (init.method === 'PUT') { store[key] = JSON.parse(init.body); return new Response('{"ok":true}'); }
+    return key in store ? new Response(JSON.stringify(store[key])) : new Response('null', { status: 404 });
+  }
+  if (answers[path]) return new Response(JSON.stringify(answers[path]()));
+  if (path === '/wealth/snapshot') return new Response('{"started":true}', { status: 202 });
+  return realFetch(u, init);
+};
+const wealth = await import('../wealth.js');
+wealth.init(document.querySelector('#wealth'), { variant: 'poe1', toast: (t) => console.log('toast', t) });
+await wealth.open();
+const view = q.get('view');
+if (view) document.querySelector(`#wealth [data-v=${view}]`)?.click();
+window.__ready = true;
+</script>
+</body>
+</html>

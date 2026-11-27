@@ -1,0 +1,19 @@
+# The "wealth" worker: Exilence CE's own pricing (its domain and ninja crates, unchanged) for DeckPad's
+# stash tracker. The hub (../wealth.go) runs it and talks JSON lines to it. Build:
+#   cargo build --release   (target/release/deckpad-wealth; the hub finds it there)
+[package]
+name = "deckpad-wealth"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Exilence CE NG: bump the tag after a release (see docs/DEVELOPMENT.md, "Rebuilding the bundles").
+domain = { git = "https://github.com/exilence-ce/exilence-ce", tag = "v2.0.0-beta.4" }
+ninja = { git = "https://github.com/exilence-ce/exilence-ce", tag = "v2.0.0-beta.4" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "io-std", "io-util", "time"] }
+
+[profile.release]
+strip = true

@@ -48,6 +48,7 @@ function show(name) {
   document.body.dataset.view = name;
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.dataset.view === name);
   for (const t of document.querySelectorAll('.tabbar [role=tab]')) t.setAttribute('aria-selected', String(t.dataset.view === name));
+  requestAnimationFrame(syncDock);
 }
 for (const t of document.querySelectorAll('.tabbar [role=tab]')) onTap(t, () => show(t.dataset.view));
 show('status');
@@ -307,15 +308,56 @@ function renderCompanion(c) {
     if (c.url) {
       const frame = document.createElement('iframe');
       // allow-popups: a pack's window.open(url) reaches the screen app, which shows it in its browser view.
-      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups');
+      // …-to-escape-sandbox: that page is a normal one. A sandboxed popup can't load sites that send
+      // Cross-Origin-Opener-Policy (pathofexile.com, Cloudflare's check): ERR_BLOCKED_BY_RESPONSE.
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');
       frame.src = c.url;
       root.append(frame);
     }
     shownUrl = c.url ?? null;
+    dockWanted = null; // another page: it says for itself whether it docks the browser
+    console.info('deckpad:browser {"reset":true}');
+    dockSent = '';
+    syncDock();
   }
 }
 
-onTap($('#s-chrome'), () => document.body.classList.toggle('chrome'));
+// ---- the docked browser ------------------------------------------------------------------------
+// A pack can have DeckPad's browser view inside its own layout (a "Web" tab) instead of full screen:
+// it posts {deckpad: 'browser', show, rect} (rect in its own frame's coordinates). This page owns the
+// frame, so it turns that into screen coordinates and tells the screen app (screen.qml) with a console
+// line, which the app only accepts from this page's own script. The browser keeps its page while hidden.
+
+let dockWanted = null; // {show, rect} from the pack
+
+window.addEventListener('message', (e) => {
+  const frame = $('#companion iframe');
+  if (!frame || e.source !== frame.contentWindow || e.data?.deckpad !== 'browser') return;
+  dockWanted = { show: !!e.data.show, rect: e.data.rect ?? null };
+  syncDock();
+});
+
+let dockSent = '';
+function syncDock() {
+  const frame = $('#companion iframe');
+  let msg = { show: false };
+  if (frame && dockWanted?.show && dockWanted.rect && current === 'companion') {
+    const f = frame.getBoundingClientRect();
+    const r = dockWanted.rect;
+    msg = { show: true, x: Math.round(f.left + r.x), y: Math.round(f.top + r.y), w: Math.round(r.w), h: Math.round(r.h) };
+  }
+  const line = `deckpad:browser ${JSON.stringify({ dock: true, ...msg })}`;
+  if (line !== dockSent) { dockSent = line; console.info(line); }
+}
+new ResizeObserver(() => syncDock()).observe(document.body);
+
+// The screen app opened a link the pack asked for: the pack switches to its Web tab.
+window.deckpadBrowserOpened = () => {
+  const frame = $('#companion iframe');
+  if (frame && shownUrl) frame.contentWindow.postMessage({ deckpad: 'browser-opened' }, new URL(shownUrl).origin);
+};
+
+onTap($('#s-chrome'), () => { document.body.classList.toggle('chrome'); requestAnimationFrame(syncDock); });
 for (const t of document.querySelectorAll('.tabbar [role=tab]')) onTap(t, () => document.body.classList.remove('chrome'));
 
 // ---- render loop ----------------------------------------------------------------------------

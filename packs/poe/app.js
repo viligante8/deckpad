@@ -5,7 +5,9 @@ import { newSession, feed, stats, clock, tierOf, configure } from './session.js'
 import * as maps from './maps.js';
 import * as mapinfo from './mapinfo.js';
 import * as tools from './tools.js';
+import * as wealth from './wealth.js';
 import { EUI, PACK } from './shared.js';
+import { keyboard } from './keyboard.js';
 
 // The Leveling tab: exile-leveling with your build (PoE 1), or Exile-UI's guide (PoE 2: exile-leveling has no route).
 const leveling = PACK.leveling === 'guide'
@@ -42,11 +44,25 @@ let page = 0;
 function show(tab) {
   for (const b of document.querySelectorAll('.rail button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   for (const s of document.querySelectorAll('main .tab')) s.classList.toggle('active', s.dataset.tab === tab);
+  dockBrowser(tab === 'web');
   if (tab === 'economy') loadPrices();
   if (tab === 'leveling') leveling.start();
   if (tab === 'tools') tools.open();
+  if (tab === 'wealth') wealth.open();
 }
 for (const b of document.querySelectorAll('.rail button')) deck.onTap(b, () => show(b.dataset.tab));
+
+// The Web tab: DeckPad's browser view docked over #webdock (the screen page around this one places it).
+// It keeps its page while other tabs show; a link opened from any tab (window.open) comes back here.
+function dockBrowser(on) {
+  if (window.parent === window) return;
+  const r = document.querySelector('#webdock')?.getBoundingClientRect();
+  window.parent.postMessage({ deckpad: 'browser', show: on, rect: r && { x: r.left, y: r.top, w: r.width, h: r.height } }, '*');
+}
+window.addEventListener('message', (e) => {
+  if (e.source === window.parent && e.data?.deckpad === 'browser-opened') show('web');
+});
+dockBrowser(false); // tell the screen app this page docks the browser
 if (location.hash.length > 1) show(location.hash.slice(1).split('/')[0]); // #economy, #character/pick…, for building and testing
 
 // ---- game and log ----------------------------------------------------------------------------
@@ -163,6 +179,7 @@ function toast(text) {
   toast.t = setTimeout(() => { el.hidden = true; }, 4000);
 }
 maps.init($('#maps'), { variant, note: (t) => toast(t) }).then(renderSession);
+if ($('#wealth')) wealth.init($('#wealth'), { variant, toast, goto: (tab) => show(tab) });
 tools.init($('#tools'), {
   variant,
   toast,
@@ -263,9 +280,28 @@ function ageText() {
   return s < 60 ? `gear ${s} s old` : `gear ${Math.round(s / 60)} min old`;
 }
 
+// The strip sits in APT's results column, just above its Trade and Search buttons, so it covers none of
+// them (its own position follows APT's layout); elsewhere (the item check) bottom right.
+function placeVerdict() {
+  const el = $('#pobv');
+  if (el.hidden || el.dataset.open === 'true') { el.style.left = el.style.right = el.style.bottom = ''; return; }
+  const f = $('#apt iframe');
+  let bar = null;
+  try { bar = f?.contentDocument?.querySelector('.deck-bar-right'); } catch { /* not loaded */ }
+  const host = el.offsetParent?.getBoundingClientRect();
+  if (!bar || !bar.getClientRects().length || !host) { el.style.left = el.style.right = el.style.bottom = ''; return; }
+  const fr = f.getBoundingClientRect();
+  const br = bar.getBoundingClientRect();
+  el.style.left = `${fr.left + br.left - host.left}px`;
+  el.style.right = `${host.right - (fr.left + br.right)}px`;
+  el.style.bottom = `${host.bottom - (fr.top + br.top) + 8}px`;
+}
+setInterval(() => { if (verdict && $('main .tab.active')?.dataset.tab === 'item') placeVerdict(); }, 700);
+
 function renderVerdict() {
   const el = $('#pobv');
   el.hidden = !verdict;
+  requestAnimationFrame(placeVerdict);
   if (!verdict) return;
   const who = character.summary();
   el.dataset.open = String(verdictOpen);
@@ -292,16 +328,21 @@ function renderVerdict() {
     return;
   }
   if (!verdictOpen) {
+    // A cell per headline stat: PoB's number large, what it is under it ("-5,288.5 Hit DPS (-6.7%)").
     const b = verdict.blocks[0];
-    const head = pob.headline(b);
-    el.innerHTML = `<span class="pv-k">PoB · ${esc(b.slot)}</span>${b.none ? '<span class="pv-l">no change</span>'
-      : head.map((l) => `<span class="pv-l" data-tone="${pob.tone(l)}">${esc(pob.plain(l))}</span>`).join('')}${verdict.blocks.length > 1 ? `<span class="pv-more">+${verdict.blocks.length - 1}</span>` : ''}`;
+    const cells = pob.headline(b).map((l) => {
+      const t = pob.plain(l);
+      const m = /^([+\-−]?[\d.,]+%?)\s+(.+?)(?:\s+\(([+\-−]?[\d.,]+%)\))?$/.exec(t);
+      return `<span class="pv-c" data-tone="${pob.tone(l)}"><b>${esc(m ? m[1] : t)}${m?.[3] ? `<i>${esc(m[3])}</i>` : ''}</b><small>${esc(m ? m[2] : '')}</small></span>`;
+    });
+    el.innerHTML = `<span class="pv-k">PoB<small>${esc(b.slot)}${verdict.blocks.length > 1 ? ` +${verdict.blocks.length - 1}` : ''}</small></span>
+      ${b.none ? '<span class="pv-l">no change</span>' : `<div class="pv-cells">${cells.join('')}</div>`}<span class="pv-go">▸</span>`;
   } else {
     el.innerHTML = `<div class="pv-title">${esc(verdict.name)} <small>vs ${esc(who?.title ?? '')} (${esc(who?.mode ?? '')})</small></div>
-      <div class="pv-blocks">${verdict.blocks.map((b) => `<div class="pv-block"><h4>${esc(b.slot)}</h4>
+      <div class="pv-blocks" data-n="${verdict.blocks.length}">${verdict.blocks.map((b) => `<div class="pv-block"><h4>${esc(b.slot)}</h4>
         ${b.replacing ? `<div class="pv-rep">${pob.colorize(b.replacing)}</div>` : ''}
         ${b.none ? '<div class="muted">No changes</div>' : b.lines.map((l) => `<div class="tl">${pob.colorize(l)}</div>`).join('')}</div>`).join('')}</div>
-      <div class="pv-close">${esc(ageText())} · <button class="pv-btn" data-act="regear">Update gear</button> · tap to close</div>`;
+      <div class="pv-close">${ageText() ? `<span>${esc(ageText())}</span>` : ''}<button class="pv-btn" data-act="regear">Update gear</button><span>Tap anywhere to close</span></div>`;
   }
 }
 deck.onTap($('#pobv'), async (e) => {
@@ -348,7 +389,7 @@ build.load(variant).then(() => {
   character.init($('#character'), { variant, changed: () => { if (lastItem) pobVerdict(lastItem); } });
   leveling.init($('#leveling'), { variant });
 });
-globalThis.deckpadPack = { deck, leveling, character, build, maps }; // for checking from a console or tools/snapshot.swift
+globalThis.deckpadPack = { deck, leveling, character, build, maps, keyboard }; // for a console, tools/snapshot.swift, and APT's frame (keyboard)
 
 // ---- the Deck buttons -------------------------------------------------------------------------------
 // A Deck button (pack.json "buttons") has the agent on the PC press Ctrl+C over the item under the

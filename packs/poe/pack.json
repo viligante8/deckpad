@@ -2,7 +2,7 @@
   "id": "poe",
   "name": "Path of Exile",
   "version": "0.1.0",
-  "description": "Awakened PoE Trade's price check on a Deck button (R4) and its item info and map check (R5), your character from Path of Building (with what a copied item would change), a leveling guide that follows your log and your leveling build, the live session and the economy, from Exile-UI its map tracking, map-info, zone layouts and references. PoE 1; Path of Exile 2 has its own pack (poe2).",
+  "description": "Awakened PoE Trade's price check on a Deck button (R4) and its item info and map check (R5), your character from Path of Building (with what a copied item would change), a leveling guide that follows your log and your leveling build, the live session, the economy and your stash's worth (Exilence CE's pricing, your own GGG sign-in), from Exile-UI its map tracking, map-info, zone layouts and references. PoE 1; Path of Exile 2 has its own pack (poe2).",
   "detect": [
     {"process": "PathOfExile*.exe", "path": "*/Path of Exile/*", "variant": "poe1"},
     {"process": "Path of Exile", "os": "darwin", "variant": "poe1"}
@@ -19,7 +19,20 @@
   "files": {
     "pob": {"dirs": ["%USERPROFILE%/Documents/Path of Building/Builds", "%USERPROFILE%/OneDrive/Documents/Path of Building/Builds", "~/Documents/Path of Building/Builds"], "ext": [".xml"]}
   },
-  "services": ["pob"],
+  "services": ["pob", "ggg", "wealth"],
   "network": ["poe.ninja", "pathofexile.com", "poeprices.info", "poewiki.net"],
-  "browse": ["poelab.com", "poewiki.net", "poedb.tw", "poe2db.tw", "craftofexile.com", "pathofexile.com", "poecdn.com", "poe.ninja", "poeprices.info", "cloudflare.com", "jsdelivr.net", "googleapis.com", "gstatic.com", "techaro.lol"]
+  "bookmarks": [
+    {"name": "Trade", "url": "https://www.pathofexile.com/trade", "note": "needs you signed in"},
+    {"name": "poe.ninja economy", "url": "https://poe.ninja/economy"},
+    {"name": "poe.ninja builds", "url": "https://poe.ninja/builds"},
+    {"name": "Wealthy Exile", "url": "https://wealthyexile.com/", "note": "stash value"},
+    {"name": "PoE Wiki", "url": "https://www.poewiki.net/"},
+    {"name": "PoEDB", "url": "https://poedb.tw/us/"},
+    {"name": "Craft of Exile", "url": "https://www.craftofexile.com/"},
+    {"name": "poelab", "url": "https://www.poelab.com/", "note": "today's labyrinth"},
+    {"name": "Maxroll", "url": "https://maxroll.gg/poe", "note": "build guides"},
+    {"name": "Patch notes", "url": "https://www.pathofexile.com/forum/view-forum/patch-notes"},
+    {"name": "r/pathofexile", "url": "https://www.reddit.com/r/pathofexile/"},
+    {"name": "My account", "url": "https://www.pathofexile.com/my-account", "note": "sign in here once"}
+  ]
 }

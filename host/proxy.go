@@ -8,13 +8,13 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 )
 
-// The Deck's browser proxy: DeckPad's screen app opens web pages (a pack's links: a wiki, the trade
-// site) through the Mac, over the USB cable, so the Deck needs no network of its own. Only for the
-// Deck and this Mac, and only for the hosts packs list in pack.json "browse" (subdomains included).
+// The Deck's browser proxy: DeckPad's screen app opens web pages (a pack's links, its bookmarks: a wiki,
+// the trade site, a guide) through the Mac, over the USB cable, so the Deck needs no network of its own.
+// Only for the Deck and this Mac. Any site: it's your browser, and the pages a pack itself fetches go
+// through the narrower pack.json "network" list instead (hub.go).
 
 const ProxyPort = 8769
 
@@ -30,41 +30,13 @@ func (h *Hub) runProxy(ctx context.Context) {
 	}
 }
 
-var blockedOnce sync.Map // host -> true: say each blocked host once
-
-func (h *Hub) browseAllowed(host string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, p := range h.packs {
-		if allowedHost(p.Browse, host) {
-			return true
-		}
-	}
-	return false
-}
-
 func (h *Hub) proxy(w http.ResponseWriter, r *http.Request) {
 	if !fromDeckOrHere(r.RemoteAddr) {
 		http.Error(w, "only for the Deck", http.StatusForbidden)
 		return
 	}
-	host := r.Host
-	if r.Method != http.MethodConnect {
-		host = r.URL.Host
-	}
-	name := host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		name = h
-	}
-	if !h.browseAllowed(name) {
-		if _, seen := blockedOnce.LoadOrStore(name, true); !seen {
-			log.Printf("hub: browser proxy: %s isn't in any pack's browse list", name)
-		}
-		http.Error(w, "not in a pack's browse list", http.StatusForbidden)
-		return
-	}
 	if r.Method == http.MethodConnect {
-		tunnel(w, host)
+		tunnel(w, r.Host)
 		return
 	}
 	// Plain http: forward the request as is (absolute URL), minus the proxy's own headers.

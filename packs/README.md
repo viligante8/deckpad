@@ -47,7 +47,7 @@ packs/poe/
   "files": {"pob": {"dirs": ["%USERPROFILE%/Documents/Path of Building/Builds"], "ext": [".xml"]}},
   "services": ["pob"],
   "network": ["poe.ninja", "pathofexile.com"],
-  "browse": ["poewiki.net", "pathofexile.com", "poecdn.com"]
+  "bookmarks": [{"name": "Wiki", "url": "https://www.poewiki.net/"}]
 }
 ```
 
@@ -61,9 +61,9 @@ packs/poe/
 | `press` | Key chords the page may press on the gaming PC with `deck.press()`, like `ctrl+c`: modifiers `ctrl`, `shift`, `alt`, then one key. Only while the game is in front. |
 | `paste` | `true` lets the page put text on the PC's clipboard and press chords from `press` with `deck.paste()` (the clipboard is restored after), like Awakened PoE Trade's stash search. Only while the game is in front. |
 | `files` | Folders on the gaming PC the page may list and read, by name: `dirs` are candidates (first existing wins; `%USERPROFILE%`, `%HOME%`, `~/` and other variables, not `%EXE_DIR%`), `ext` the extensions allowed. Read only, nothing outside the folder, game running or not. |
-| `services` | Hub services the page uses. `pob`: Path of Building's own calculations on the Mac (import a character, load a build, compare an item). |
+| `services` | Hub services the page uses. `pob`: Path of Building's own calculations on the Mac (import a character, load a build, compare an item). `ggg`: Path of Exile's API with your own sign-in (GET `/api/packs/<id>/ggg/api/<path>` for profile, characters, stash; the hub holds the token). `wealth`: stash snapshots priced with Exilence CE's code, kept in the pack's store (`wealth-latest`, `wealth-history-<league>`), with `deck.on('wealth')` news; needs `ggg`. |
 | `network` | Hosts the page may fetch, subdomains included. Nothing else is reachable. |
-| `browse` | Hosts the page may open on the Deck with `window.open(url)`: DeckPad's screen shows them in a browser view, through the Mac over the cable. List the sites and the hosts their pages load from (CDNs, fonts); anything else is blocked (ads, trackers) and logged in `~/.deckpad/hub.log`. |
+| `bookmarks` | Sites the Deck's browser view lists on its Sites page: `{"name", "url", "note"}`. The browser view opens any site (through the Mac over the cable); pages the pack itself `fetch`es are still limited to `network`. |
 
 ## The SDK
 

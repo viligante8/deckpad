@@ -2,6 +2,7 @@
 // mouse events (so a finger drag doesn't scroll by itself):
 //  - a number pad for APT's number fields (filter min/max, item level…): it writes through the field's own
 //    input events, so APT's v-model logic runs as if typed
+//  - the pack's touch keyboard for its text fields (league, account, map search…), typing live into the field
 //  - drag to scroll any list that overflows, without the drag counting as a click
 
 // ---- number pad --------------------------------------------------------------------------------
@@ -92,6 +93,26 @@ document.addEventListener('focusin', (e) => {
 document.addEventListener('pointerdown', (e) => {
   if (field && !pad.contains(e.target) && e.target !== field) close();
 }, true);
+
+// ---- text fields: the pack's touch keyboard (keyboard.js, in the page around this frame) -------------
+
+const isText = (t) => (t instanceof HTMLInputElement && /^(text|search|url|email|)$/.test(t.type)) || t instanceof HTMLTextAreaElement;
+let typing = null;
+
+document.addEventListener('focusin', async (e) => {
+  const t = e.target;
+  const kb = window.parent !== window ? window.parent.deckpadPack?.keyboard : null;
+  if (!isText(t) || !kb || typing === t || t.readOnly || t.disabled) return;
+  typing = t;
+  t.inputMode = 'none';
+  const write = (v) => { t.value = v; t.dispatchEvent(new Event('input', { bubbles: true })); };
+  const label = t.placeholder || t.closest('label, div')?.querySelector('div, span')?.textContent?.trim() || 'Text';
+  const v = await kb({ title: label.slice(0, 60), value: t.value, live: write });
+  if (v !== null) write(v);
+  t.dispatchEvent(new Event('change', { bubbles: true }));
+  typing = null;
+  t.blur();
+});
 
 // ---- drag to scroll ----------------------------------------------------------------------------
 

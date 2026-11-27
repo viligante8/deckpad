@@ -93,8 +93,10 @@ def cmd_screen(args) -> None:
     if proxy != "off":
         flags = env.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
         env["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --proxy-server={proxy} --proxy-bypass-list=<local>;127.0.0.1;192.168.77.*".strip()
+    # The browser view's Sites page: the hub's list of the packs' bookmarks.
+    hub = env.get("DECKPAD_HUB", "http://192.168.77.2:8766")
     url = f"http://127.0.0.1:{args.port}/screen.html"
-    os.execvpe(qml, [qml, str(PKG / "shell" / "screen.qml"), "--", url], env)
+    os.execvpe(qml, [qml, str(PKG / "shell" / "screen.qml"), "--", f"--sites={hub}/sites", url], env)
 
 
 def cmd_install(args) -> None:

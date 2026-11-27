@@ -12,6 +12,7 @@
 //   await deck.store.get(key)          // small JSON storage on the Mac, kept across sessions (null if unset)
 //   await deck.store.set(key, value)
 //   await deck.keys('{ctrl+d}')        // type on the host through DeckPad's USB keyboard (see the README)
+//   deck.on('wealth', (w) => …)          // the wealth service: {busy, progress, error, updated}
 //   deck.onTap(element, fn)            // a touch on the Deck's screen (not a trackpad acting as a mouse)
 //
 // A page also works in a desktop browser at http://127.0.0.1:8766/packs/<id>/ while you build it.
@@ -66,6 +67,8 @@ class Deck {
       const m = JSON.parse(e.data);
       this._emit('clipboard', m.text, { at: new Date(m.at), replay: false });
     });
+    // Hub services' news: wealth (a stash snapshot started, progressed, finished or failed).
+    es.addEventListener('wealth', (e) => this._emit('wealth', JSON.parse(e.data)));
   }
 
   async fetch(url, init = {}) {

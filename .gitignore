@@ -10,3 +10,4 @@ deckpad-*.json
 /packs/poe/engine/node_modules/
 /packs/poe/leveling-engine/node_modules/
 /packs/poe/leveling-engine/.cache/
+/host/wealth/target/
