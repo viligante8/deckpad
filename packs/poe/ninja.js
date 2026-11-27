@@ -12,6 +12,11 @@ async function getJSON(url) {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < TTL) return hit.data;
   const r = await deck.fetch(url, { headers: { Accept: 'application/json' } });
+  if (r.status === 429) {
+    // poe.ninja asked for a pause and the hub has no copy yet (it keeps one: see host/ninjacache.go).
+    const wait = Number(r.headers.get('Retry-After')) || 60;
+    throw Object.assign(new Error(`poe.ninja is busy: trying again in ${wait} s`), { retry: wait });
+  }
   if (!r.ok) throw new Error(`poe.ninja: ${r.status}`);
   const data = await r.json();
   cache.set(url, { at: Date.now(), data });

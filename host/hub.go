@@ -93,6 +93,7 @@ type Hub struct {
 	ggg        *GGG                    // the ggg service: Path of Exile's API with your sign-in (ggg.go)
 	wealth     map[string]*wealthState // the wealth service, per pack (wealth.go)
 	wealthProc *wealthWorker
+	ninjaCache *ninjaCache // poe.ninja, cached (ninjacache.go)
 }
 
 func newHub(opt HubOptions) *Hub {
@@ -513,6 +514,7 @@ func (h *Hub) routes() http.Handler {
 	})
 	mux.HandleFunc("GET /packs/{id}/{path...}", h.packFile)
 	mux.HandleFunc("GET /sites", h.sites)
+	mux.HandleFunc("GET /ninja/{path...}", h.ninjaRoute)
 	mux.HandleFunc("POST /deck/clipboard", h.deckClipboard)
 	mux.HandleFunc("GET /ggg/signin", h.gggSignin)
 	mux.HandleFunc("GET /ggg/callback", h.gggCallback)
@@ -774,6 +776,17 @@ func (h *Hub) fetch(w http.ResponseWriter, r *http.Request) {
 	}
 	if method != "GET" && method != "POST" && method != "HEAD" {
 		writeJSON(w, 400, map[string]string{"error": "method must be GET, POST or HEAD"})
+		return
+	}
+	if isNinja(u, method) { // poe.ninja: cached on the Mac, as poe.ninja's headers allow (ninjacache.go)
+		c := h.ninja()
+		u.Scheme, u.Host = "https", "poe.ninja"
+		a, err := c.get(r.Context(), c.base+u.RequestURI(), fmt.Sprintf("DeckPad/%s (pack %s)", Version, p.ID))
+		if err != nil {
+			writeJSON(w, 502, map[string]string{"error": err.Error()})
+			return
+		}
+		a.write(w)
 		return
 	}
 	var body io.Reader

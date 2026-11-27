@@ -394,8 +394,12 @@ gain), "all sites seem blocked" in the browser view, and "the wiki needs autocom
   WE's views copied for the Deck: value / per-hour chart, breakdown by kind (poe.ninja category) or tab in div or %, items
   searched/sorted/by kind with ✕ to leave one out of the totals (WE's unticked items; `ignore` in wealth-settings), a
   snapshot list with outliers removable, the exact time of the last update.
-- poe.ninja limits too: each fresh wealth worker fetches ~40 overviews; starting several in a row for tests got a 429. Test
-  pricing through the running hub (its worker caches 10 min with ETags), not with new worker processes.
+- poe.ninja limits too (no published numbers; it answers 429): each fresh wealth worker fetched ~40 overviews, and hub
+  restarts plus test runs got the owner a 429 in the Economy tab. Now **everything that asks poe.ninja goes through the hub's
+  cache** (`host/ninjacache.go`: the worker via `GET /ninja/…` and `DECKPAD_NINJA_URL`, the packs' fetches, so the Economy
+  tab and APT too): on disk, kept for poe.ninja's own `max-age` (300 s), revalidated by ETag, the last copy served on a 429
+  or a server error for `stale-if-error` (a day) while poe.ninja is left alone for its Retry-After, one request at a time
+  250 ms apart, the same URL fetched once. The Economy tab retries by itself if nothing is cached yet.
 - Browser view: any site now (the proxy's per-pack allowlist was what "blocked" everything; pack `fetch` stays limited to
   `network`); a profile on disk, so sign-ins stay; a "★ Sites" button and Tools → Sites (pack.json `bookmarks`, the hub's
   `/sites`); a finger keyboard injected into pages (`shell/touchkeys.js`) for sign-in forms and search boxes.

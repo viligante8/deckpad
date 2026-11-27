@@ -156,6 +156,8 @@ func (w *wealthWorker) call(ctx context.Context, req any, timeout time.Duration)
 			return nil, errors.New("the wealth worker isn't built (cd host/wealth && cargo build --release)")
 		}
 		cmd := exec.Command(w.path)
+		// poe.ninja through the hub's cache (ninjacache.go), so a restarted worker or hub doesn't fetch it all again.
+		cmd.Env = append(os.Environ(), fmt.Sprintf("DECKPAD_NINJA_URL=http://127.0.0.1:%d/ninja", HTTPPort))
 		in, _ := cmd.StdinPipe()
 		out, _ := cmd.StdoutPipe()
 		cmd.Stderr = log.Writer()

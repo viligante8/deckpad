@@ -196,7 +196,9 @@ fn row(d: &ItemDefinition, unit: f64, stack: u32, total: f64, entry: Option<&Pri
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let agent = format!("DeckPad/{} (stash tracker; Exilence CE pricing)", env!("CARGO_PKG_VERSION"));
-    let ninja = match Ninja::new(ninja::API_URL, agent) {
+    // poe.ninja through the hub's cache when the hub says where (DECKPAD_NINJA_URL), else poe.ninja itself.
+    let base = std::env::var("DECKPAD_NINJA_URL").unwrap_or_else(|_| ninja::API_URL.to_owned());
+    let ninja = match Ninja::new(&base, agent) {
         Ok(n) => n,
         Err(e) => {
             eprintln!("no HTTP client: {e}");

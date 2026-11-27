@@ -440,7 +440,8 @@ async function loadPrices() {
     if (!prices || prices.league !== league || prices.game !== variant) prices = await ninja.prices(variant, league);
     renderEconomy();
   } catch (e) {
-    $('#eco-list').innerHTML = `<div class="muted">Couldn't load prices: ${esc(e.message)}</div>`;
+    $('#eco-list').innerHTML = `<div class="muted">${e.retry ? esc(e.message) : `Couldn't load prices: ${esc(e.message)}`}</div>`;
+    if (e.retry) setTimeout(() => { if ($('main .tab.active')?.dataset.tab === 'economy') loadPrices(); }, e.retry * 1000);
   }
 }
 
