@@ -51,6 +51,8 @@ type HubOptions struct {
 	ForcePack  string // always show this pack (development)
 	SimLogs    map[string]string
 	LocalAgent bool
+	PoBDir     string // Path of Building for PoE 1 (a checkout); empty: look in the usual places (pob.go)
+	PoB2Dir    string // Path of Building for PoE 2
 }
 
 type agentConn struct {
@@ -86,7 +88,8 @@ type Hub struct {
 	active   string
 	deckKick chan struct{}
 	pressID  int64
-	pressed  map[int64]chan Msg // press answers the HTTP handlers wait for
+	pressed  map[int64]chan Msg // press and files answers the HTTP handlers wait for
+	pobs     map[string]*PoB    // the pob service, per game
 }
 
 func newHub(opt HubOptions) *Hub {
@@ -122,7 +125,7 @@ func (h *Hub) watchSpecs() []WatchSpec {
 	var specs []WatchSpec
 	for _, id := range sortedIDs(h.packs) {
 		p := h.packs[id]
-		specs = append(specs, WatchSpec{Pack: p.ID, Detect: p.Detect, Tail: p.Tail, Clipboard: p.Clipboard, Press: p.Press, Paste: p.Paste})
+		specs = append(specs, WatchSpec{Pack: p.ID, Detect: p.Detect, Tail: p.Tail, Clipboard: p.Clipboard, Press: p.Press, Paste: p.Paste, Files: p.Files})
 	}
 	return specs
 }
@@ -150,6 +153,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	if h.opt.LocalAgent {
 		go runAgent(ctx, fmt.Sprintf("127.0.0.1:%d", AgentPort))
 	}
+	h.warmServices(ctx)
 	srv := &http.Server{Addr: fmt.Sprintf(":%d", HTTPPort), Handler: h.routes(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { <-ctx.Done(); srv.Close() }()
 	log.Printf("hub: DeckPad host %s: packs on http://127.0.0.1:%d (the Deck uses %s), agents on :%d", Version, HTTPPort, h.opt.SelfURL, AgentPort)
@@ -250,7 +254,7 @@ func (h *Hub) ingest(a *agentConn, m Msg) {
 		h.logFile[m.Pack] = m.File
 		h.mu.Unlock()
 		h.broadcast(m.Pack, "log", map[string]any{"file": m.File, "lines": nonNil(m.Lines), "backlog": m.Backlog})
-	case "press":
+	case "press", "files":
 		h.mu.Lock()
 		ch := h.pressed[m.ID]
 		h.mu.Unlock()
@@ -511,6 +515,9 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("POST /api/packs/{id}/press", h.press)
 	mux.HandleFunc("POST /api/packs/{id}/paste", h.press)
 	mux.HandleFunc("POST /api/packs/{id}/show", h.show)
+	mux.HandleFunc("GET /api/packs/{id}/files/{root}", h.files)
+	mux.HandleFunc("GET /api/packs/{id}/files/{root}/{path...}", h.files)
+	mux.HandleFunc("POST /api/packs/{id}/pob/{cmd}", h.pob)
 	mux.HandleFunc("GET /api/packs/{id}/store/{key}", h.storeGet)
 	mux.HandleFunc("PUT /api/packs/{id}/store/{key}", h.storePut)
 	mux.HandleFunc("POST /api/packs/{id}/clipboard", func(w http.ResponseWriter, r *http.Request) {
@@ -940,8 +947,17 @@ func (h *Hub) storePut(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
-	tmp := path + ".new"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil || os.Rename(tmp, path) != nil {
+	// A temp file per write: two quick writes to one key (a page saving twice) mustn't share it.
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.new")
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	_, werr := f.Write(data)
+	cerr := f.Close()
+	os.Chmod(f.Name(), 0o644)
+	if werr != nil || cerr != nil || os.Rename(f.Name(), path) != nil {
+		os.Remove(f.Name())
 		writeJSON(w, 500, map[string]string{"error": "could not save"})
 		return
 	}

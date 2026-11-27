@@ -2,10 +2,9 @@
   "id": "poe",
   "name": "Path of Exile",
   "version": "0.1.0",
-  "description": "Awakened PoE Trade's price check on a Deck button (R4) and its item info and map check (R5), the live session (zone, map timer, maps/hour, deaths) and the economy, for PoE 1.",
+  "description": "Awakened PoE Trade's price check on a Deck button (R4) and its item info and map check (R5), your character from Path of Building (with what a copied item would change), a leveling guide that follows your log and your leveling build, the live session and the economy, from Exile-UI its map tracking, map-info, zone layouts and references. PoE 1; Path of Exile 2 has its own pack (poe2).",
   "detect": [
-    {"process": "PathOfExile*.exe", "path": "*/Path of Exile 2/*", "variant": "poe2"},
-    {"process": "PathOfExile*.exe", "variant": "poe1"},
+    {"process": "PathOfExile*.exe", "path": "*/Path of Exile/*", "variant": "poe1"},
     {"process": "Path of Exile", "os": "darwin", "variant": "poe1"}
   ],
   "tail": [
@@ -13,10 +12,14 @@
     "%EXE_DIR%/logs/LatestClient.txt",
     "~/Library/Application Support/Path of Exile/Cache/Logs/Client.txt"
   ],
-  "clipboard": {"match": "^(Item Class|Rarity): "},
+  "clipboard": {"match": "^(Item Class|Rarity): ", "anywhere": "^\\s*(https://(pobb\\.in|pob\\.codes/b|maxroll\\.gg/poe/pob|poe\\.ninja/(poe1/)?pob)/[A-Za-z0-9_/-]+|eN[0-9A-Za-z_=-]{200,})\\s*$"},
   "buttons": {"R4": "price", "R5": "info"},
   "press": ["ctrl+c", "ctrl+f", "ctrl+v", "enter"],
   "paste": true,
-  "network": ["poe.ninja", "pathofexile.com", "poeprices.info"],
-  "browse": ["poewiki.net", "poedb.tw", "poe2db.tw", "craftofexile.com", "pathofexile.com", "poecdn.com", "poe.ninja", "poeprices.info", "cloudflare.com", "jsdelivr.net", "googleapis.com", "gstatic.com", "techaro.lol"]
+  "files": {
+    "pob": {"dirs": ["%USERPROFILE%/Documents/Path of Building/Builds", "%USERPROFILE%/OneDrive/Documents/Path of Building/Builds", "~/Documents/Path of Building/Builds"], "ext": [".xml"]}
+  },
+  "services": ["pob"],
+  "network": ["poe.ninja", "pathofexile.com", "poeprices.info", "poewiki.net"],
+  "browse": ["poelab.com", "poewiki.net", "poedb.tw", "poe2db.tw", "craftofexile.com", "pathofexile.com", "poecdn.com", "poe.ninja", "poeprices.info", "cloudflare.com", "jsdelivr.net", "googleapis.com", "gstatic.com", "techaro.lol"]
 }

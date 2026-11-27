@@ -9,7 +9,7 @@ import type { WidgetManager, Widget } from '@/web/overlay/interfaces'
 import { usePoeninja } from '@/web/background/Prices'
 import { useLeagues } from '@/web/background/Leagues'
 import { Host } from '@/web/background/IPC'
-import { handleLine } from '@/web/client-log/client-log'
+import * as clientLog from '@/web/client-log/client-log'
 
 const SHOWN = ['price-check', 'item-check', 'settings']
 
@@ -18,6 +18,9 @@ export default defineComponent({
     // What OverlayWindow.vue starts: poe.ninja prices, the trade leagues, the game log reader.
     usePoeninja()
     useLeagues().load()
+    // APT exports handleLine; Exiled Exchange 2 keeps it in useClientLog() (its leveling tracker reads it too).
+    const cl = clientLog as Record<string, any>
+    const handleLine: (line: string) => void = cl.handleLine ?? cl.useClientLog().handleLine
     Host.onEvent('MAIN->CLIENT::game-log', (e) => {
       for (const line of e.lines) handleLine(line)
     })

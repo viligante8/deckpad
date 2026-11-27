@@ -13,6 +13,8 @@
     <button data-tab="item"><i>◆</i><b>Item</b></button>
     <button data-tab="economy"><i>⚖</i><b>Economy</b></button>
     <button data-tab="character"><i>☗</i><b>Character</b></button>
+    <button data-tab="leveling"><i>⇡</i><b>Leveling</b></button>
+    <button data-tab="tools"><i>✦</i><b>Tools</b></button>
     <span class="grow"></span>
     <div class="status" id="status"><span class="dot"></span><span id="status-text">connecting</span></div>
   </nav>
@@ -35,10 +37,7 @@
         </div>
         <div class="tiles" id="tiles"></div>
       </div>
-      <div class="runs">
-        <div class="runs-head"><span>Recent maps</span><span id="runs-count"></span></div>
-        <div class="runs-list" id="runs"></div>
-      </div>
+      <div class="runs" id="maps"></div>
     </section>
 
     <section class="tab item-tab" data-tab="item">
@@ -49,6 +48,7 @@
           info and map check. Ctrl+C in the game works too.</span>
       </div>
       <div class="apt" id="apt" hidden></div>
+      <div class="pobv" id="pobv" hidden></div>
     </section>
 
     <section class="tab" data-tab="economy">
@@ -65,12 +65,19 @@
       </div>
     </section>
 
-    <section class="tab" data-tab="character">
-      <div class="item-empty">
-        <b>Character sheet: next</b>
-        <span>Your build from Path of Building (life, EHP, DPS, gear) and the next steps of a build guide, calculated by PoB itself on the Mac.</span>
-      </div>
+    <section class="tab lv-tab" data-tab="leveling">
+      <div class="lv" id="leveling"></div>
+    </section>
+
+    <section class="tab ch-tab" data-tab="tools">
+      <div class="ch" id="tools"></div>
+    </section>
+
+    <section class="tab ch-tab" data-tab="character">
+      <div class="ch" id="character"></div>
     </section>
   </main>
+  <div class="prompt" id="prompt" hidden></div>
+  <div class="toast" id="toast" hidden></div>
 </body>
 </html>

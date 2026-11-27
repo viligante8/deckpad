@@ -25,22 +25,27 @@ type DetectRule struct {
 
 type ClipSpec struct {
 	Match string `json:"match"` // only clipboard text matching this regexp is sent, only while the game is in front
+	// Anywhere: text matching this is sent whatever is in front, game running or not (build links
+	// copied in a browser). Keep it narrow: it sees everything you copy.
+	Anywhere string `json:"anywhere,omitempty"`
 }
 
 type Manifest struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Version     string            `json:"version,omitempty"`
-	Author      string            `json:"author,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Detect      []DetectRule      `json:"detect"`
-	Tail        []string          `json:"tail,omitempty"`      // candidate log paths; the first that exists is tailed
-	Clipboard   *ClipSpec         `json:"clipboard,omitempty"` // nil: the pack never sees the clipboard
-	Network     []string          `json:"network,omitempty"`   // hosts the pack may fetch (and their subdomains)
-	Buttons     map[string]string `json:"buttons,omitempty"`   // Deck button → action name, taken from the game while the pack shows
-	Press       []string          `json:"press,omitempty"`     // key chords the pack may press on the gaming PC
-	Paste       bool              `json:"paste,omitempty"`
-	Browse      []string          `json:"browse,omitempty"` // hosts the Deck's browser may open for this pack (subdomains too)     // may put text on the PC's clipboard to paste it (then restored)
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Version     string              `json:"version,omitempty"`
+	Author      string              `json:"author,omitempty"`
+	Description string              `json:"description,omitempty"`
+	Detect      []DetectRule        `json:"detect"`
+	Tail        []string            `json:"tail,omitempty"`      // candidate log paths; the first that exists is tailed
+	Clipboard   *ClipSpec           `json:"clipboard,omitempty"` // nil: the pack never sees the clipboard
+	Network     []string            `json:"network,omitempty"`   // hosts the pack may fetch (and their subdomains)
+	Buttons     map[string]string   `json:"buttons,omitempty"`   // Deck button → action name, taken from the game while the pack shows
+	Press       []string            `json:"press,omitempty"`     // key chords the pack may press on the gaming PC
+	Paste       bool                `json:"paste,omitempty"`     // may put text on the PC's clipboard to paste it (then restored)
+	Browse      []string            `json:"browse,omitempty"`    // hosts the Deck's browser may open for this pack (subdomains too)
+	Files       map[string]FileRoot `json:"files,omitempty"`     // folders on the gaming PC the pack may list and read (files.go)
+	Services    []string            `json:"services,omitempty"`  // hub services the pack uses: "pob" (Path of Building, pob.go)
 }
 
 // deckButtons: the Deck's buttons a pack may take. Not STEAM and QAM, which belong to SteamOS.
@@ -75,6 +80,11 @@ func (m *Manifest) validate() error {
 		if _, err := regexp.Compile(m.Clipboard.Match); err != nil || m.Clipboard.Match == "" {
 			return fmt.Errorf("clipboard.match must be a regexp: %v", err)
 		}
+		if a := m.Clipboard.Anywhere; a != "" {
+			if _, err := regexp.Compile(a); err != nil || !strings.HasPrefix(a, "^") {
+				return fmt.Errorf("clipboard.anywhere must be a regexp anchored with ^: %v", err)
+			}
+		}
 	}
 	for _, h := range append(append([]string{}, m.Network...), m.Browse...) {
 		if h == "" || strings.ContainsAny(h, "/:*") {
@@ -87,6 +97,16 @@ func (m *Manifest) validate() error {
 		}
 		if !actionName.MatchString(action) {
 			return fmt.Errorf("buttons: action %q: use 1-32 lowercase letters, digits, - or _", action)
+		}
+	}
+	for name, r := range m.Files {
+		if err := r.validate(name); err != nil {
+			return err
+		}
+	}
+	for _, s := range m.Services {
+		if !slices.Contains(hubServices, s) {
+			return fmt.Errorf("services: %q isn't a hub service (%s)", s, strings.Join(hubServices, ", "))
 		}
 	}
 	for i, c := range m.Press {

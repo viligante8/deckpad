@@ -3,6 +3,7 @@
 // from the price-check button or a copy in the game, and the game's log lines are forwarded.
 
 import { deck } from '/sdk/deckpad.js';
+import { PACK } from './shared.js';
 
 let frame = null;
 let ready = null;
@@ -16,7 +17,7 @@ export function onHostError(fn) {
 export function start(container) {
   frame = document.createElement('iframe');
   frame.className = 'apt-frame';
-  frame.src = new URL('./apt.html', import.meta.url).href;
+  frame.src = PACK.apt ?? new URL('./apt.html', import.meta.url).href; // PoE 2: its Exiled Exchange 2 frame
   container.append(frame);
   ready = new Promise((resolve) => {
     frame.addEventListener('load', () => {

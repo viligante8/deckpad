@@ -2,30 +2,55 @@
 // and bulk searches with their rate limiter, poe.ninja prices and trends, leagues, price prediction, map
 // check and config. Built into ../apt/apt.js by build.mjs.
 
+// First, as the apps' own main.ts does: their modules import each other in a cycle (Exiled Exchange 2's
+// help/tips.ts reads an enum from Config.ts while loading), and this order is the one that resolves it.
+import '@/web/App.vue' // also its global styles: Tailwind, Font Awesome, the app's fonts
+
 export { setHost } from './shims/IPC'
 export { MainProcess, Host } from '@/web/background/IPC'
 
 export * as data from '@/assets/data'
 export * as parser from '@/parser'
-export { parseClipboard, ItemRarity, ItemInfluence, ItemCategory } from '@/parser'
 export * as meta from '@/parser/meta'
 export * as modifiers from '@/parser/modifiers'
 export * as q20 from '@/parser/calc-q20'
 
-export { AppConfig, initConfig, updateConfig, defaultConfig, poeWebApi } from '@/web/Config'
-export { useLeagues, PERMANENT_SC } from '@/web/background/Leagues'
-export { usePoeninja, displayRounding } from '@/web/background/Prices'
+// Modules as namespaces, and the names the tests and pages use taken from them: Exiled Exchange 2 (the PoE 2
+// fork, built from this same file) renamed or dropped some, and a missing name mustn't break its build.
+import * as Parser from '@/parser'
+import * as Config from '@/web/Config'
+import * as Leagues from '@/web/background/Leagues'
+import * as Prices from '@/web/background/Prices'
+import * as ItemFilters from '@/web/price-check/filters/create-item-filters'
+import * as Presets from '@/web/price-check/filters/create-presets'
+import * as StatFilters from '@/web/price-check/filters/create-stat-filters'
+import * as Limiter from '@/web/price-check/trade/RateLimiter'
+const pick = (m: object, name: string) => (m as Record<string, any>)[name]
+export const parseClipboard = pick(Parser, 'parseClipboard')
+export const ItemRarity = pick(Parser, 'ItemRarity')
+export const ItemInfluence = pick(Parser, 'ItemInfluence')
+export const ItemCategory = pick(Parser, 'ItemCategory')
+export const AppConfig = pick(Config, 'AppConfig')
+export const initConfig = pick(Config, 'initConfig')
+export const updateConfig = pick(Config, 'updateConfig')
+export const defaultConfig = pick(Config, 'defaultConfig')
+export const poeWebApi = pick(Config, 'poeWebApi')
+export const useLeagues = pick(Leagues, 'useLeagues')
+export const PERMANENT_SC = pick(Leagues, 'PERMANENT_SC')
+export const usePoeninja = pick(Prices, 'usePoeninja')
+export const displayRounding = pick(Prices, 'displayRounding')
+export const createFilters = pick(ItemFilters, 'createFilters')
+export const createPresets = pick(Presets, 'createPresets')
+export const initUiModFilters = pick(StatFilters, 'initUiModFilters')
+export const createExactStatFilters = pick(StatFilters, 'createExactStatFilters')
+export const RateLimiter = pick(Limiter, 'RateLimiter')
 
 export * as filterTypes from '@/web/price-check/filters/interfaces'
-export { createFilters } from '@/web/price-check/filters/create-item-filters'
-export { createPresets } from '@/web/price-check/filters/create-presets'
-export { initUiModFilters, createExactStatFilters } from '@/web/price-check/filters/create-stat-filters'
 export * as filterUtil from '@/web/price-check/filters/util'
 
 export * as trade from '@/web/price-check/trade/pathofexile-trade'
 export * as bulk from '@/web/price-check/trade/pathofexile-bulk'
 export * as tradeCommon from '@/web/price-check/trade/common'
-export { RateLimiter } from '@/web/price-check/trade/RateLimiter'
 export * as poeprices from '@/web/price-check/price-prediction/poeprices'
 export * as trends from '@/web/price-check/trends/getDetailsId'
 
@@ -40,9 +65,9 @@ export { watch, watchEffect, computed, toRaw, isRef, unref } from 'vue'
 import { createApp } from 'vue'
 import * as I18n from '@/web/i18n'
 import * as Data from '@/assets/data'
-import { initConfig as _initConfig, AppConfig as _AppConfig } from '@/web/Config'
+const _initConfig = initConfig
+const _AppConfig = AppConfig
 import { Host as _Host, MainProcess as _MainProcess } from '@/web/background/IPC'
-import '@/web/App.vue' // its global styles: Tailwind, Font Awesome, APT's fonts
 import DeckHost from './DeckHost.vue'
 import './deck.css'
 

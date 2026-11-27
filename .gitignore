@@ -8,3 +8,5 @@ dist/
 deckpad-*.json
 /dist/
 /packs/poe/engine/node_modules/
+/packs/poe/leveling-engine/node_modules/
+/packs/poe/leveling-engine/.cache/

@@ -7,6 +7,8 @@ package main
 //	agent -> hub  {"t":"games","running":[{"pack":"poe","variant":"poe2","pid":42,"exe":"C:/...","foreground":true}]}
 //	agent -> hub  {"t":"log","pack":"poe","file":"Client.txt","lines":["..."],"backlog":true}
 //	agent -> hub  {"t":"clipboard","pack":"poe","text":"Item Class: ..."}
+//	hub -> agent  {"t":"files","pack":"poe","id":7,"root":"pob","op":"list"}   (or "op":"read","file":"a/b.xml")
+//	agent -> hub  {"t":"files","pack":"poe","id":7,"files":[...]}             (or "text", or "error")
 //
 // A log message with "backlog" carries the recent history of the file (the agent sends it
 // whenever it starts tailing): packs rebuild their state from it instead of appending.
@@ -19,12 +21,13 @@ const (
 )
 
 type WatchSpec struct {
-	Pack      string       `json:"pack"`
-	Detect    []DetectRule `json:"detect"`
-	Tail      []string     `json:"tail,omitempty"`
-	Clipboard *ClipSpec    `json:"clipboard,omitempty"`
-	Press     []string     `json:"press,omitempty"`
-	Paste     bool         `json:"paste,omitempty"`
+	Pack      string              `json:"pack"`
+	Detect    []DetectRule        `json:"detect"`
+	Tail      []string            `json:"tail,omitempty"`
+	Clipboard *ClipSpec           `json:"clipboard,omitempty"`
+	Press     []string            `json:"press,omitempty"`
+	Paste     bool                `json:"paste,omitempty"`
+	Files     map[string]FileRoot `json:"files,omitempty"`
 }
 
 type Running struct {
@@ -52,4 +55,7 @@ type Msg struct {
 	Chords  []string    `json:"chords,omitempty"` // paste: the chords to press once the text is on the clipboard
 	ID      int64       `json:"id,omitempty"`     // press: echoed in the answer
 	Error   string      `json:"error,omitempty"`  // press answer: why it wasn't pressed
+	Root    string      `json:"root,omitempty"`   // files: which of the pack's folders
+	Op      string      `json:"op,omitempty"`     // files: list or read
+	Files   []FileInfo  `json:"files,omitempty"`  // files: the listing
 }

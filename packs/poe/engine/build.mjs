@@ -22,11 +22,14 @@ import { fileURLToPath } from 'node:url'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const APT = path.resolve(process.env.APT_DIR ?? path.join(os.homedir(), 'dev', 'awakened-poe-trade'))
 const SRC = path.join(APT, 'renderer', 'src')
-const OUT = path.resolve(here, '..', 'apt')
+// Exiled Exchange 2 (Awakened PoE Trade's PoE 2 fork) builds the same way, into the poe2 pack:
+//   APT_DIR=~/dev/Exiled-Exchange-2 OUT_DIR=../../poe2/apt npm run build
+const OUT = path.resolve(here, process.env.OUT_DIR ?? path.join('..', 'apt'))
 const LANGS = ['en'] // the pack's language; APT ships ru, cmn-Hant, ko as well
 
 if (!fs.existsSync(SRC)) throw new Error(`No Awakened PoE Trade checkout at ${APT} (set APT_DIR)`)
 const commit = execFileSync('git', ['-C', APT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+const APP = /exiled-exchange/i.test(APT) ? 'Exiled Exchange 2' : 'Awakened PoE Trade'
 const date = execFileSync('git', ['-C', APT, 'log', '-1', '--format=%cs'], { encoding: 'utf8' }).trim()
 
 fs.rmSync(OUT, { recursive: true, force: true })
@@ -49,7 +52,10 @@ fs.mkdirSync(path.join(OUT, 'data'), { recursive: true })
 
 // ---- code and styles: Vite with APT's own plugins (Vue SFCs, Tailwind, CSS modules) ------------------
 const require = createRequire(import.meta.url)
-const tailwindConfig = require(path.join(APT, 'renderer', 'tailwind.config.js'))
+// (CommonJS; Exiled Exchange 2's package says "type": "module", so load a .cjs copy)
+const twCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'apt-tw-')), 'tailwind.config.cjs')
+fs.copyFileSync(path.join(APT, 'renderer', 'tailwind.config.js'), twCopy)
+const tailwindConfig = require(twCopy)
 const IPC_SHIM = path.join(here, 'shims', 'IPC.ts')
 const DECK_GRAYS = {
   100: '#f3ede4', 200: '#ece4d8', 300: '#d6cbbb', 400: '#b3a796', 500: '#8f8370',
@@ -141,7 +147,7 @@ await viteBuild({
     minify: true,
     sourcemap: false,
     lib: { entry: path.join(here, 'entry.ts'), formats: ['es'], fileName: () => 'apt.js' },
-    rollupOptions: { output: { assetFileNames: 'assets/[name][extname]', banner: `// Awakened PoE Trade ${commit.slice(0, 10)} (${date}), MIT: see LICENSE. Built by packs/poe/engine/build.mjs; do not edit.` } },
+    rollupOptions: { output: { assetFileNames: 'assets/[name][extname]', banner: `// ${APP} ${commit.slice(0, 10)} (${date}), MIT: see LICENSE. Built by packs/poe/engine/build.mjs; do not edit.` } },
   },
 })
 
@@ -152,6 +158,6 @@ const rewrite = (f, from, to) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').
 rewrite(path.join(OUT, 'apt.js'), /(["'`])\/images\//g, '$1./apt/images/')
 rewrite(path.join(OUT, 'assets', 'apt.css'), /url\((["']?)\/images\//g, 'url($1../images/')
 fs.copyFileSync(path.join(APT, 'LICENSE'), path.join(OUT, 'LICENSE'))
-fs.writeFileSync(path.join(OUT, 'VERSION'), `awakened-poe-trade ${commit} ${date}\n`)
+fs.writeFileSync(path.join(OUT, 'VERSION'), `${path.basename(APT)} ${commit} ${date}\n`)
 const kb = (f) => (fs.statSync(path.join(OUT, f)).size / 1024).toFixed(0)
-console.log(`apt/apt.js ${kb('apt.js')} KB, apt.css ${kb('assets/apt.css')} KB, from Awakened PoE Trade ${commit.slice(0, 10)} (${date})`)
+console.log(`apt/apt.js ${kb('apt.js')} KB, apt.css ${kb('assets/apt.css')} KB, from ${APP} ${commit.slice(0, 10)} (${date})`)

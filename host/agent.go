@@ -98,6 +98,7 @@ func agentSession(parent context.Context, conn net.Conn, host string) {
 
 	watch := make(chan []WatchSpec, 1)
 	press := make(chan Msg, 4)
+	files := make(chan Msg, 8)
 	go func() {
 		defer cancel()
 		sc := bufio.NewScanner(conn)
@@ -114,6 +115,13 @@ func agentSession(parent context.Context, conn net.Conn, host string) {
 				}
 				watch <- m.Watch
 			}
+			if m.T == "files" {
+				select {
+				case files <- m:
+				default:
+					send(Msg{T: "files", Pack: m.Pack, ID: m.ID, Error: "busy"})
+				}
+			}
 			if m.T == "press" || m.T == "paste" {
 				select {
 				case press <- m:
@@ -123,7 +131,7 @@ func agentSession(parent context.Context, conn net.Conn, host string) {
 			}
 		}
 	}()
-	monitor(ctx, watch, press, send)
+	monitor(ctx, watch, press, files, send)
 }
 
 type tailer struct {
@@ -132,13 +140,14 @@ type tailer struct {
 }
 
 // monitor scans for the watched games, tails their logs and watches the clipboard.
-func monitor(ctx context.Context, watch <-chan []WatchSpec, press <-chan Msg, send func(Msg)) {
+func monitor(ctx context.Context, watch <-chan []WatchSpec, press, files <-chan Msg, send func(Msg)) {
 	var specs []WatchSpec
 	var lastRunning string
 	tailers := map[string]*tailer{}
 	running := map[string]Running{}
 	clip := &clipWatcher{}
 	clipRes := map[string]*regexp.Regexp{}
+	clipAny := map[string]*regexp.Regexp{} // clipboard.anywhere: whatever is in front
 	defer func() {
 		for _, t := range tailers {
 			t.cancel()
@@ -204,15 +213,16 @@ func monitor(ctx context.Context, watch <-chan []WatchSpec, press <-chan Msg, se
 				want = append(want, pack)
 			}
 		}
-		if len(want) == 0 {
+		if len(want) == 0 && len(clipAny) == 0 {
 			return false
 		}
 		text, changed := clip.poll()
 		if !changed {
 			return false
 		}
-		for _, pack := range want {
-			if clipRes[pack].MatchString(text) {
+		for _, s := range specs {
+			pack := s.Pack
+			if (slices.Contains(want, pack) && clipRes[pack].MatchString(text)) || (clipAny[pack] != nil && clipAny[pack].MatchString(text)) {
 				send(Msg{T: "clipboard", Pack: pack, Text: text})
 			}
 		}
@@ -225,10 +235,16 @@ func monitor(ctx context.Context, watch <-chan []WatchSpec, press <-chan Msg, se
 			return
 		case specs = <-watch:
 			clipRes = map[string]*regexp.Regexp{}
+			clipAny = map[string]*regexp.Regexp{}
 			for _, s := range specs {
 				if s.Clipboard != nil {
 					if re, err := regexp.Compile(s.Clipboard.Match); err == nil {
 						clipRes[s.Pack] = re
+					}
+					if s.Clipboard.Anywhere != "" {
+						if re, err := regexp.Compile(s.Clipboard.Anywhere); err == nil {
+							clipAny[s.Pack] = re
+						}
 					}
 				}
 			}
@@ -254,6 +270,8 @@ func monitor(ctx context.Context, watch <-chan []WatchSpec, press <-chan Msg, se
 					sleep(ctx, 25*time.Millisecond)
 				}
 			}
+		case m := <-files:
+			go func(specs []WatchSpec) { send(filesFor(m, specs)) }(specs)
 		case <-clipTick.C:
 			pollClip()
 		}
@@ -392,9 +410,23 @@ var envVar = regexp.MustCompile(`%([A-Za-z_]+)%`)
 // resolveTail picks the first candidate path that exists. %EXE_DIR% is the game's folder,
 // %HOME% the user's home; any other %NAME% is an environment variable. ~/ is home too.
 func resolveTail(candidates []string, exe string) string {
-	home, _ := os.UserHomeDir()
 	for _, c := range candidates {
-		ok := true
+		p, ok := expandPath(c, exe)
+		if !ok {
+			continue
+		}
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+// expandPath fills in %EXE_DIR%, %HOME%, ~/ and %ENV% variables; ok is false when one is missing.
+func expandPath(c, exe string) (string, bool) {
+	home, _ := os.UserHomeDir()
+	ok := true
+	{
 		p := envVar.ReplaceAllStringFunc(c, func(m string) string {
 			name := strings.Trim(m, "%")
 			switch strings.ToUpper(name) {
@@ -415,15 +447,8 @@ func resolveTail(candidates []string, exe string) string {
 		if strings.HasPrefix(p, "~/") {
 			p = filepath.ToSlash(home) + p[1:]
 		}
-		if !ok {
-			continue
-		}
-		p = filepath.FromSlash(p)
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p
-		}
+		return filepath.FromSlash(p), ok
 	}
-	return ""
 }
 
 // discoverHub waits for the hub's broadcast and returns its agent address.

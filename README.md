@@ -225,12 +225,32 @@ The Deck's screen can be a companion for the game you're playing. The **Path of 
 session (zone, map timer, maps/hour, deaths) and the economy from poe.ninja, and runs **Awakened PoE Trade**
 itself, laid out for the touchscreen: point at an item and press **R4** for its price check, **R5** for its
 item info and map check (the Deck button has the PC press Ctrl+C). Its links open full screen on the Deck,
-online through the Mac over the cable. A pack is one folder of `pack.json` plus a web page; see
-[packs/README.md](packs/README.md).
+online through the Mac over the cable. Its **Character** tab is your character as **Path of Building**
+calculates it (PoB itself, headless on the Mac): imported from pathofexile.com like PoB's Import tab, or one
+of your PoB builds on the PC, or your character inside a guide build with the guide's configuration. A
+copied item then shows what PoB says equipping it would change. Its **Leveling** tab runs
+**exile-leveling** with your leveling build and follows the game's log from area to area, with Exile-UI's zone
+layouts. From **Exile-UI**: what each map had in it, your map history and per-map numbers, its map-info panel,
+and a Tools tab with poewiki search, Betrayal, timeless jewels and search strings. The **Path of Exile 2**
+pack (`packs/poe2`) runs the same code with PoE 2's engines: **Exiled Exchange 2**, Path of Building PoE2, and
+Exile-UI's own PoE 2 leveling guide with its zone layouts. A pack is one
+folder of `pack.json` plus a web page; see [packs/README.md](packs/README.md).
 
-The PoE pack's Awakened PoE Trade build (`packs/poe/apt/`) comes from an Awakened PoE Trade checkout
-(`~/dev/awakened-poe-trade`, or `APT_DIR`); rebuild it after updating that checkout, with Node:
-`cd packs/poe/engine && npm install && npm run build`.
+The PoE pack bundles other projects' own code, built from checkouts in `~/dev` with Node; rebuild after
+updating them:
+
+- Awakened PoE Trade (`~/dev/awakened-poe-trade`, or `APT_DIR`) into `packs/poe/apt/`:
+  `cd packs/poe/engine && npm install && npm run build`
+- Exiled Exchange 2 (`~/dev/Exiled-Exchange-2`, its released `master`) into `packs/poe2/apt/`, with the same engine:
+  `cd packs/poe/engine && APT_DIR=~/dev/Exiled-Exchange-2 OUT_DIR=../../poe2/apt npm run build`
+- exile-leveling (`~/dev/exile-leveling`, or `EL_DIR`) into `packs/poe/leveling/`:
+  `cd packs/poe/leveling-engine && npm install && npm run build`
+- Exile-UI's data and images (`~/dev/Exile-UI`, or `EXILEUI_DIR`) into `packs/poe/exileui/`:
+  `node packs/poe/exileui-sync.mjs` (zone layouts, map tracking and map-info, Betrayal, timeless jewels, search strings)
+
+The Character tab needs a Path of Building checkout on the Mac (`~/dev/PathOfBuilding`, or
+`~/.deckpad/PathOfBuilding`, or `deckhost hub --pob <dir>`; `~/dev/PathOfBuilding-PoE2` or `--pob2` for PoE 2)
+and LuaJIT (`brew install luajit`).
 
 It takes `deckhost`, a single Go binary (`host/`), on the computers around the Deck:
 
@@ -333,9 +353,14 @@ src/deckpad/
   companion.py           (Mac) live Mac stats pushed to the Deck's screen
   shell/screen.qml       full-screen QtWebEngine window for controller mode
   web/                   the test bed page (index.html) and the Deck's screen (screen.html)
-host/                    deckhost (Go, no dependencies): the hub on the Mac, the agent on the gaming PC, the pack SDK
+host/                    deckhost (Go, no dependencies): the hub on the Mac, the agent on the gaming PC, the pack SDK,
+                         pack files (files.go) and the Path of Building service (pob.go)
 packs/                   game packs (packs/poe: Path of Exile) and how to write one
 packs/poe/engine/        builds Awakened PoE Trade into packs/poe/apt/ (its code, Deck templates and styles)
+packs/poe/leveling-engine/  builds exile-leveling into packs/poe/leveling/ (its code, a Deck layout)
+packs/poe/exileui-sync.mjs  copies Exile-UI's data and images into packs/poe/exileui/
+packs/poe2/              Path of Exile 2: packs/poe's code with Exiled Exchange 2 and Exile-UI's guide
+host/pob/worker.lua      Path of Building, headless, as the hub's "pob" service
 scripts/                 Mac-side helpers: deploy, testbed, status, ssh (over the cable)
 tools/                   verification: daemon smoke test, Mac USB listener, headless page snapshot
 tests/                   unit tests (python3 -m unittest discover -s tests -t .)

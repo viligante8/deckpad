@@ -111,6 +111,8 @@ func parseHub(args []string) hubConfig {
 	fs.Var(&reverse, "reverse", "an SSH destination ([user@]host) whose agent can't connect here: keep a tunnel "+
 		"from its 127.0.0.1:8767 to this hub (repeatable; the agent there uses --hub 127.0.0.1)")
 	logFile := fs.String("log", "", "append the log to this file")
+	pob := fs.String("pob", "", "Path of Building (PoE 1) checkout for the pob service (default: ~/.deckpad/PathOfBuilding, ~/dev/PathOfBuilding)")
+	pob2 := fs.String("pob2", "", "Path of Building (PoE 2) checkout (default: ~/.deckpad/PathOfBuilding-PoE2, ~/dev/PathOfBuilding-PoE2)")
 	fs.Parse(args)
 	if fs.NArg() > 0 {
 		log.Fatalf("hub: unexpected argument %q", fs.Arg(0))
@@ -131,7 +133,8 @@ func parseHub(args []string) hubConfig {
 	}
 	return hubConfig{
 		opt: HubOptions{PackDirs: packDirs, DataDir: filepath.Join(home, ".deckpad", "data"), DeckURL: *deck,
-			SelfURL: strings.TrimRight(*self, "/"), ForcePack: *pack, SimLogs: simLogs, LocalAgent: !*noLocal},
+			SelfURL: strings.TrimRight(*self, "/"), ForcePack: *pack, SimLogs: simLogs, LocalAgent: !*noLocal,
+			PoBDir: *pob, PoB2Dir: *pob2},
 		log:     *logFile,
 		reverse: reverse,
 	}

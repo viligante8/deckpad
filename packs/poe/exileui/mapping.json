@@ -1,0 +1,96 @@
+{
+ "poe1": {
+  "dialogue": {
+   "blight": [
+    "Sister Cassia:"
+   ],
+   "delirium": [
+    "Strange Voice:",
+    "The Raven:"
+   ],
+   "expedition": [
+    "Dannig, Warrior Skald:",
+    "Gwennen, the Gambler:",
+    "Rog:",
+    "Tujen, the Haggler:"
+   ],
+   "incursion": [
+    "Alva, Master Explorer:"
+   ],
+   "bestiary": [
+    "Einhar, Beastmaster:"
+   ],
+   "betrayal": [
+    "Jun, Veiled Master:",
+    "Aisling Laffrey, The Silent Butcher:",
+    "Cameria the Coldblooded:",
+    "Elreon, Light's Judge:",
+    "Gravicius Reborn:",
+    "Guff \"Tiny\" Grenn:",
+    "Haku, Warmaster:",
+    "Hillock, the Blacksmith:",
+    "It That Fled:",
+    "Janus Perandus:",
+    "Thane Jorgin the Banished:",
+    "Korell Goya, Son of Stone:",
+    "Leo, Wolf of the Pits:",
+    "Riker Maloney, Midnight Tinkerer:",
+    "Rin Yuushu:",
+    "Tora, the Culler:",
+    "Vagan, Victory's Herald:",
+    "Vorici, Silent Brother:"
+   ],
+   "delve": [
+    "Niko, Master of the Depths:"
+   ],
+   "ultimatum": [
+    "The Trialmaster:"
+   ],
+   "maven": [
+    "The Maven:"
+   ],
+   "mirage": [
+    "Varashta, the Winter Sekhema"
+   ]
+  },
+  "sideAreas": {
+   "lab trial": "endgame_labyrinth_trials_",
+   "abyssal boss": "abyss_boss",
+   "abyssal depths": "abyssleague",
+   "vaal area": "mapsidearea",
+   "starfall crater": "SettlersBossFallenStar"
+  },
+  "skipAreas": [
+   "affliction",
+   "maven",
+   "heist",
+   "sanctum",
+   "primordialboss",
+   "harvestleagueboss"
+  ]
+ },
+ "poe2": {
+  "dialogue": {
+   "delirium": [
+    "Strange Voice:",
+    "The Raven:"
+   ]
+  },
+  "sideAreas": {
+   "lab trial": "endgame_labyrinth_trials_",
+   "abyssal boss": "abyss_boss",
+   "abyssal depths": "abyss_depths",
+   "vaal area": "mapsidearea",
+   "starfall crater": "SettlersBossFallenStar"
+  },
+  "skipAreas": [
+   "affliction",
+   "maven",
+   "heist",
+   "sanctum",
+   "primordialboss",
+   "harvestleagueboss"
+  ]
+ },
+ "killed": "You have killed # monsters"
+}

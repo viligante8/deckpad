@@ -62,6 +62,7 @@ The README covers what the project is and how to use it.
 | Bluetooth | DeckPad mode **auto** (saved in `/var/lib/deckpad/settings.json`), so it powers the Deck's Bluetooth on (it was off). `/etc/bluetooth/main.conf` has DeckPad's `DeviceID = usb:1209:0001:0200` (from `deckpad install`). The Deck also has bonds with AirPods, a DualSense and a keyboard: `deckpad ble forget` only removes hosts DeckPad served. |
 | Gaming PC | `vitopc` (Windows 11 25H2), reached over the owner's WireGuard VPN (~60 ms; the PC sees the Mac as the VPN's NAT address, so it can't connect back). SSH: `ssh vitopc` (user `vilig`, key `~/.ssh/vitopc`, entry in `~/.ssh/config`; Windows OpenSSH, admin, shell `cmd`). PoE 1: `H:\SteamLibrary\steamapps\common\Path of Exile`, PoE 2: `F:\SteamLibrary\steamapps\common\Path of Exile 2` (`PathOfExileSteam.exe`). Awakened PoE Trade runs there. |
 | deckhost | Hub: `dist/deckhost install hub --reverse vitopc` (2026-11-26): LaunchAgent `com.deckpad.hub` running `dist/deckhost` from this checkout (packs live from `packs/`), log `~/.deckpad/hub.log`; it keeps `ssh -R 127.0.0.1:8767` to the PC, and serves the Deck's browser view as a proxy on port 8769 (pack.json `browse` hosts; the screen app is started with `--proxy-server`). Agent: `%LOCALAPPDATA%\DeckPad\deckhost.exe install --hub 127.0.0.1`, task "DeckPad agent", log `agent.log` next to it, with a **Defender exclusion** for that folder (gotcha 22). Update the PC: `deckhost.exe uninstall`, `scp dist/deckhost.exe vitopc:AppData/Local/DeckPad/`, `deckhost.exe install --hub 127.0.0.1`. |
+| PoB / leveling | The hub's `pob` service runs `~/dev/PathOfBuilding` (PoB 2.69, unmodified) with Homebrew's LuaJIT through `host/pob/worker.lua` (~2-7 s to start, kept running; the last build is in `~/.deckpad/data/pob/poe1/last.json`). `~/dev/PathOfBuilding-PoE2` for PoE 2 (same worker, its own process). The account is in the hub store (`account-poe1`, from PoB's `lastAccountName` on the PC). Cloned 2026-11-26: `~/dev/exile-leveling`, `~/dev/Exile-UI`, `~/dev/Exiled-Exchange-2`, `~/dev/PathOfBuilding-PoE2`. Hub store per pack in `~/.deckpad/data/<pack>/` (build, account, maps history, map-info ranks, search strings, guide progress). |
 | GitHub | Not pushed yet. The owner creates an empty repo; then `git remote add origin <url> && git push -u origin main`. |
 
 **Verified end to end:** the Mac enumerates `DeckPad` (VID `0x1209`, PID `0x0001`, bcdDevice
@@ -248,6 +249,16 @@ companion pushes from the Mac over the cable.
     it), and a running .exe can't be overwritten. Send PowerShell as `-EncodedCommand` (UTF-16LE base64):
     `cmd`'s quoting eats `'...'` and `$`.
     to see what the Mac's Bluetooth stack does (scans, HID, connection intervals).
+24. **An account import has no PoB configuration** (enemy, charges, buffs): the same character showed 84k Hit DPS
+    alone and 266k imported into its guide build (whose config it keeps). Compare like with like ("Me in guide").
+25. **Client.txt holds older sessions**: other characters, earlier runs. Replaying it into exile-leveling's route
+    would advance it on old areas, so the Leveling tab only feeds lines newer than the last it saw, and a new build
+    starts from the newest line (log times are the PC's local time: never compare them with `Date.now()`).
+26. **Exiled Exchange 2's modules import each other in a cycle** (`help/tips.ts` reads `TipsFrequency` from
+    `Config.ts` while loading). The engine's `entry.ts` imports `@/web/App.vue` first, as the app's `main.ts` does,
+    which is the order that resolves it; anything else gives "undefined is not an object" in the bundle.
+27. **poelab.com is behind a Cloudflare check**: no automated fetching (the Deck opens it in the browser view).
+28. **Two quick store writes to one key** shared a temp file and the second failed (fixed: a temp file per write).
 
 ## Roadmap (next steps in order)
 
@@ -271,27 +282,89 @@ drag-to-scroll. Verified in WebKit against the live trade site: presets, Q20 val
 listings, item check. "Find in Stash" uses `deck.paste()` (the agent: clipboard, Ctrl+F, Ctrl+V, Enter,
 clipboard back). Its links open in the screen app's browser view (`screen.qml`), online through the hub's
 proxy (port 8769, pack.json `browse` hosts) over the cable. Not yet on the Deck: the browser view and number
-pad by hand (needs the screen app relaunched), R5, a real map copy in the item check, PoE 2 (Exiled
-Exchange 2's source isn't in `~/dev`).
+pad by hand (needs the screen app relaunched), R5, a real map copy in the item check. PoE 2: its own pack, below.
 
-**Rebuilding the APT bundle** after `git pull` in `~/dev/awakened-poe-trade` (Node through nvm):
-`cd packs/poe/engine && npm install && npm run build`. It regenerates `packs/poe/apt/` (code, CSS, data with
-the index files APT's build makes). `packs/poe/tests/apt-smoke.html` and `apt-ui.html` (served by the hub)
-check it in a browser: `snapshot http://127.0.0.1:8766/packs/poe/tests/apt-ui.html?item=items/curtain.txt`.
+**Character and leveling (2026-11-26)**, verified on the Mac against the live account and the PC's files (headless
+renders at 1280×800), not yet by hand on the Deck:
+- Character tab: Path of Building headless (`host/pob/worker.lua`, PoB's own import, calculations, sidebar and
+  tooltips; it only stubs lua-utf8, zlib through FFI, downloads through curl). "Me" imports the character the log
+  names, or the account's last-logged-in one (`lastLoginTime`); its gear is refreshed as below. "Guide" is a
+  PoB file from the PC (the agent's new `files`, 57 builds listed) or a copied link (`clipboard.anywhere`). "Me in
+  guide" imports into the guide (PoB's import into a build) and keeps the guide's main skill by gem name. Views:
+  PoB's sidebar, skills (tap = main skill), gear with PoB tooltips, tree, notes, sets.
+- Item tab: every copied item also gets PoB's "Equipping this item in … will give you" against the Character
+  tab's build, as a strip (tap for all of it). 0.08 s per item.
+- Leveling tab: exile-leveling's own code (`packs/poe/leveling-engine`, its state, route, PoB import, gem steps,
+  tree viewer) in a frame, laid out for the Deck; its auto-progress WebSocket is replaced by the pack's log lines
+  (feeding act 1 areas moved the route as expected). Its copy-to-clipboard (gem search strings) pastes into the
+  game's search on the PC (Ctrl+F, Ctrl+V). Tree data: exile-leveling's seeding for the newest 3 versions.
+- One build per game (`build.js`, hub store `build-poe1`): the Character tab's Guide / Me in guide and the Leveling
+  tab both work from it; picking it anywhere (or "Use this build" on a copied link) changes it everywhere.
+- Your gear is fetched again (PoB's own items download, ~1.2 s) before comparing a copied item when it's over 45 s
+  old, and on zone changes after a minute; a level up re-imports the tree too. pathofexile.com's limits
+  (`X-Rate-Limit-Ip`, 2026-11-26): items 30/min, 90/30 min, 180/2 h; passives 15/min, same longer windows.
+- Exile-UI (owner's picks, 2026-11-26), all from its own data via `packs/poe/exileui-sync.mjs` (its rules ported
+  where they're AutoHotkey):
+  - zone layouts (Act-Decoder) in the Leveling tab's side panel, opening by itself in areas that have them
+  - Session tab (`maps.js`): content per map from league NPCs' dialogue (its patterns and mechanic list; needs the
+    game's "output all dialogue to chat", on on the PC) and its side areas (a vaal area no longer ends the map);
+    every map kept on the Mac (hub store `maps-poe1`, survives the log); "Per map" = its statlas; kills via
+    `/kills` typed by the agent after each map (its "You have killed # monsters"), **off by default, untested**
+  - Item tab: a copied map gets its map-info panel (short mod names by type, ranks 0-4 you set by tapping)
+  - Tools tab (`tools.js`): poewiki search (opening section on the Deck, one tap for zone/item/main skill),
+    Betrayal sheet, timeless jewel seed explorer (copy a jewel; its CSVs gzipped), search strings (pasted into the
+    game's search), poelab in the browser view (poelab is behind a Cloudflare check: no layout JSON)
+  - currency exchange: skipped (owner, 2026-11-26). Exile-UI's reads the in-game exchange window; the agent could
+    capture the game window too (screen features are possible later), not done.
+  Not wanted: chat macros, clone-frames, item-info, stash-ninja, lootfilter, cheat sheets, sanctum, recombination,
+  TLDR tooltips.
+
+**Path of Exile 2 pack (2026-11-26)**, `packs/poe2`: the PoE pack's code (`/packs/poe/app.js`, set up by
+`globalThis.DECKPAD_POE`) with PoE 2's engines. Verified headless on the Mac, not in PoE 2 yet:
+- Item: Exiled Exchange 2 (`~/dev/Exiled-Exchange-2`, Kvan7's APT fork; release `master`, `dev` is newer) built by
+  `packs/poe/engine` (`APT_DIR=… OUT_DIR=../../poe2/apt`); it mounts, loads PoE 2's leagues. `packs/poe2/tests/ee2-ui.html`.
+- Character: Path of Building PoE2 (`~/dev/PathOfBuilding-PoE2`) through the same worker (4 s to start and load).
+  **PoE 2 characters are only on GGG's OAuth API** (`character-window` ignores `realm=poe2` and returns PoE 1's),
+  so "Me" is a PoB file marked as yours, reloaded when it changes; no "Me in guide". DeckPad registering its own
+  OAuth app with GGG would fix it (PoB PoE2's tokens in its Settings.xml must not be used).
+- Leveling: Exile-UI's own PoE 2 guide (`guide.js`, its rules ported) with its zone layouts (`layouts.js`); feeding
+  `G1_town` then `G1_2` moved it two pages and showed Clearfell's layouts. Your level against the area's uses its rule.
+- Session, Economy (poe.ninja's PoE 2 economy), Tools (poe2wiki, search strings) as in PoE 1. Map-info for
+  waystones uses the PoE 1 parser with Exile-UI's PoE 2 mod list (its `Mapinfo_Parse2` differs): check with a real one.
+- `packs/poe` now detects only `*/Path of Exile/*`, `packs/poe2` only `*/Path of Exile 2/*` (tested).
+
+**Rebuilding the bundles** after `git pull --ff-only` in the checkouts (Node through nvm):
+- Awakened PoE Trade: `cd packs/poe/engine && npm install && npm run build` regenerates `packs/poe/apt/` (code, CSS,
+  data with the index files APT's build makes). `packs/poe/tests/apt-smoke.html` and `apt-ui.html` (served by the
+  hub) check it: `snapshot http://127.0.0.1:8766/packs/poe/tests/apt-ui.html?item=items/curtain.txt`.
+- Exiled Exchange 2: the same engine, `APT_DIR=~/dev/Exiled-Exchange-2 OUT_DIR=../../poe2/apt npm run build`;
+  `packs/poe2/tests/ee2-ui.html?item=…` checks it.
+- exile-leveling: `cd packs/poe/leveling-engine && npm install && npm run build` (its tree seeding downloads GGG's
+  skilltree-export once, cached in `.cache/`).
+- Exile-UI: `node packs/poe/exileui-sync.mjs` (zone layouts, map tracking, map-info, Betrayal, timeless jewels,
+  search strings, the leveling guides and icons). It reads a few definitions from its AutoHotkey modules by
+  pattern and stops with an error if Exile-UI changes them.
+- `tools/snapshot.swift` renders a page headless; its optional 7th/8th arguments wait after the expression and
+  evaluate a second one (`then:`), for checking what a tap starts. `globalThis.deckpadPack` exposes the PoE
+  page's modules (deck, leveling, character, build, maps) for that.
 
 The owner plays PoE 1 (and PoE 2 from its December league) streamed from the PC through Moonlight, so the
 game's log and clipboard are on the PC. Keyboard macros into PoE didn't work there ("can't type at all", even
 by hand, so probably PoE's controller mode); the owner moved on from them.
 
-PoE pack roadmap, reusing what's already in ~/dev rather than rewriting it:
-- Item: done with Awakened PoE Trade itself (above). Next: Exiled Exchange 2 the same way for PoE 2, and the
-  Craft of Exile API (`~/dev/CraftOfExileAPI`, `POST /items/parse`) for craft hints if APT's own CoE link isn't enough.
-- Character: Path of Building's own calculations, headless (`~/dev/PathOfBuilding`, `src/HeadlessWrapper.lua`,
-  LuaJIT is installed) run by the hub, from a PoB code / pobb.in link or the character API. Then build-guide
-  steps (PoB notes, maxroll planners).
+PoE packs roadmap, reusing what's already in ~/dev rather than rewriting it (and PoE facts from the wiki, GGG's
+data and Craft of Exile, never from memory: the rules in `~/dev/CraftOfExileAPI/CLAUDE.md`):
+- By hand on the Deck, everything above marked untested: R5, the PoB item strip after a gear swap, `/kills`,
+  content icons, map-info with real maps and waystones, a real timeless jewel, zone layouts and the guides in game.
+- Item: the Craft of Exile API (`~/dev/CraftOfExileAPI`, `POST /items/parse`) for craft hints if APT's own CoE link
+  isn't enough.
+- Character: a passive tree picture, PoB's config options on the Deck (enemy, charges); PoE 2's "Me" through
+  DeckPad's own OAuth registration with GGG.
+- Screen reading: the PC agent could capture the game window (as Exile-UI does) for its screen-based tools
+  (currency exchange, sanctum, TLDR tooltips): the owner expected it; not started.
 - Data: RePoE (`~/dev/repoe`, `~/dev/poe1`), LibGGPK3 for anything not exported.
-- Packs reaching local services (the CoE API on localhost:5256, PoB) need a `services` entry in pack.json;
-  today `network` is internet hosts only.
+- Local services beyond PoB (the CoE API on localhost:5256) would be hub services like `pob` (pack.json
+  `services`); `network` stays internet hosts only.
 - Hub to-dos: a pairing token for agents (anyone on the LAN can connect now), per-pack origins (packs share
   the hub's origin, so their localStorage isn't separated), the Deck showing an error page while the hub is down,
   touch-only taps inside pack pages.

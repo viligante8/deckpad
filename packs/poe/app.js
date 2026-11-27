@@ -1,15 +1,35 @@
 // Path of Exile pack: the screens, wired to the game through the DeckPad SDK.
 
 import { deck } from '/sdk/deckpad.js';
-import { newSession, feed, stats, clock, tierOf } from './session.js';
+import { newSession, feed, stats, clock, tierOf, configure } from './session.js';
+import * as maps from './maps.js';
+import * as mapinfo from './mapinfo.js';
+import * as tools from './tools.js';
+import { EUI, PACK } from './shared.js';
+
+// The Leveling tab: exile-leveling with your build (PoE 1), or Exile-UI's guide (PoE 2: exile-leveling has no route).
+const leveling = PACK.leveling === 'guide'
+  ? { init: (el, o) => guide.init(el, o), start() {}, lines: guide.lines, setLevel: guide.setLevel }
+  : exileLeveling;
 import * as ninja from './ninja.js';
 import * as apt from './aptview.js';
+import * as character from './character.js';
+import * as exileLeveling from './levelview.js';
+import * as guide from './guide.js';
+import * as build from './build.js';
+import * as pob from './pob.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 let session = newSession();
-let variant = localStorage.getItem('poe.variant') ?? 'poe1';
+let lastLevel = null;
+let lastName = null;     // the last copied item, for the wiki
+let verdict = null;      // the Item tab's strip: PoB's comparison, map-info or a timeless jewel
+let verdictOpen = false;
+let verdictSeq = 0;
+let lastItem = null;     // compared again when the character changes
+let variant = PACK.game ?? localStorage.getItem('poe.variant') ?? 'poe1';
 let offset = 0;          // Deck clock minus log clock, learned from live lines (time zones, drift)
 let prices = null;       // the current price list (ninja.prices)
 let league = null;
@@ -23,15 +43,17 @@ function show(tab) {
   for (const b of document.querySelectorAll('.rail button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   for (const s of document.querySelectorAll('main .tab')) s.classList.toggle('active', s.dataset.tab === tab);
   if (tab === 'economy') loadPrices();
+  if (tab === 'leveling') leveling.start();
+  if (tab === 'tools') tools.open();
 }
 for (const b of document.querySelectorAll('.rail button')) deck.onTap(b, () => show(b.dataset.tab));
-if (location.hash.length > 1) show(location.hash.slice(1)); // #economy etc., for building and testing
+if (location.hash.length > 1) show(location.hash.slice(1).split('/')[0]); // #economy, #character/pick…, for building and testing
 
 // ---- game and log ----------------------------------------------------------------------------
 
 deck.on('connection', (ok) => renderStatus(ok));
 deck.on('game', (g) => {
-  if (g.variant && g.variant !== variant) {
+  if (g.variant && g.variant !== variant && !PACK.game) {
     variant = g.variant;
     localStorage.setItem('poe.variant', variant);
     prices = null;
@@ -40,13 +62,36 @@ deck.on('game', (g) => {
   renderStatus(deck.connected);
 });
 
+// Exile-UI's map tracking definitions (exileui/mapping.json). The log's history can arrive first: the raw
+// lines are kept, and the session is rebuilt once they're loaded.
+let tracked = false;
+let raw = [];
+fetch(`${EUI}mapping.json`).then((r) => r.json()).then((m) => {
+  configure(m, variant);
+  tracked = true;
+  session = newSession();
+  for (const line of raw) feed(session, line);
+  maps.record(session.runs);
+  renderSession();
+}).catch((e) => console.error('exileui/mapping.json', e));
+
 deck.on('lines', (lines, { reset }) => {
-  if (reset) session = newSession();
+  if (reset) { session = newSession(); raw = []; }
+  raw.push(...lines);
+  if (raw.length > 20000) raw = raw.slice(-10000);
   let zoneChanged = false;
   for (const line of lines) {
     const ev = feed(session, line);
     if (ev === 'zone') zoneChanged = true;
   }
+  if (tracked) maps.record(session.runs);
+  if (!reset && zoneChanged) maps.zone(session);
+  if (session.character) character.character(session.character);
+  leveling.lines(lines, { reset });
+  if (session.level) leveling.setLevel(session.level);
+  if (!reset && session.level && lastLevel && session.level > lastLevel) character.levelUp();
+  lastLevel = session.level ?? lastLevel;
+  if (zoneChanged && !reset) character.zone(session.zone);
   if (!reset && session.now) {
     const skew = Date.now() - session.now;
     offset = Math.abs(skew) > 120_000 ? skew : 0; // a few seconds don't matter; time zones do
@@ -91,7 +136,7 @@ function renderSession() {
     $('#run-label').textContent = live ? 'In the map' : 'Map paused';
     $('#run-time').textContent = clock(st.runTime);
     const r = session.run;
-    $('#run-sub').textContent = `${r.name}${r.deaths ? ` · ${r.deaths} death${r.deaths > 1 ? 's' : ''}` : ''}${r.portals > 1 ? ` · ${r.portals} entries` : ''}`;
+    $('#run-sub').textContent = `${r.name}${r.content?.length ? ` · ${r.content.join(', ')}` : ''}${r.deaths ? ` · ${r.deaths} death${r.deaths > 1 ? 's' : ''}` : ''}${r.portals > 1 ? ` · ${r.portals} entries` : ''}`;
   } else {
     const last = session.runs[session.runs.length - 1];
     $('#run-label').textContent = last ? 'Last map' : 'Map';
@@ -106,16 +151,28 @@ function renderSession() {
     tile('Time in maps', st.elapsed ? `${Math.round((100 * st.mapTime) / st.elapsed)}%` : '–'),
     tile('Deaths', st.deaths, st.deaths ? 'bad' : null),
   ].join('');
-  const runs = session.runs.slice(-7).reverse();
-  $('#runs-count').textContent = session.runs.length ? `${session.runs.length} finished` : '';
-  $('#runs').innerHTML = runs.length ? runs.map((r) => {
-    const t = r.level ? tierOf(r.level, variant) : null;
-    return `<div class="runrow"><span class="n">${esc(r.name)}</span><span class="t">${t ? `T${t}` : r.level ?? ''}</span>
-      <span class="d${r.deaths ? ' bad' : ''}">${r.deaths ? `${r.deaths} ✝` : ''}</span><span class="tm">${clock(r.time)}</span></div>`;
-  }).join('') : '<div class="muted">Finished maps show up here: time inside the map, tier, deaths.</div>';
+  maps.remember(session);
+  maps.render(session);
 }
-setInterval(renderSession, 1000);
-renderSession();
+
+function toast(text) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { el.hidden = true; }, 4000);
+}
+maps.init($('#maps'), { variant, note: (t) => toast(t) }).then(renderSession);
+tools.init($('#tools'), {
+  variant,
+  toast,
+  ctx: () => ({
+    zone: session.zone && session.zone.kind !== 'hideout' ? session.zone.name : null,
+    item: lastName,
+    skill: character.mainSkill?.() ?? null,
+  }),
+});
+setInterval(() => { if (document.querySelector('main .tab.active')?.dataset.tab === 'session') renderSession(); }, 1000);
 
 // ---- item: Awakened PoE Trade ---------------------------------------------------------------------
 // Every copied item goes to APT's own price check (aptview.js); the "info" button sends the next one to
@@ -132,14 +189,166 @@ function startApt() {
 }
 
 deck.on('clipboard', (text, { replay }) => {
-  if (!/^(Item Class|Rarity): /.test(text)) return;
+  if (!/^(Item Class|Rarity): /.test(text)) {
+    if (!replay && PoB_LINK.test(text.trim())) offerLink(text.trim());
+    return;
+  }
   startApt();
   $('#item-empty').hidden = true;
   $('#apt').hidden = false;
   apt.check(text, nextTarget);
   nextTarget = 'price-check';
   if (!replay) show('item');
+  // What the wiki knows it by: a rare's base type, a unique's (or gem's, currency's) name; magic names carry affixes.
+  { const l = text.split('\n').map((x) => x.trim()); const r = /^Rarity: (\w+)/m.exec(text)?.[1];
+    lastName = r === 'Rare' ? l[3] : r === 'Magic' ? null : l[2] ?? null; }
+  if (mapinfo.isMap(text)) mapVerdict(text);
+  else if (tools.isTimeless(text)) jewelVerdict(text);
+  else pobVerdict(text);
 });
+
+// A copied timeless jewel: Exile-UI's seed explorer, in the Tools tab.
+async function jewelVerdict(text) {
+  lastItem = null;
+  ++verdictSeq;
+  try {
+    const j = await tools.timeless(text);
+    verdict = j ? { jewel: j } : null;
+  } catch (e) {
+    verdict = { error: e.message };
+  }
+  renderVerdict();
+}
+
+// A copied map: Exile-UI's map-info in the strip instead (maps aren't gear).
+const mapinfoReady = mapinfo.init(variant).catch((e) => console.error('map-info', e));
+async function mapVerdict(text) {
+  lastItem = null;
+  ++verdictSeq;
+  await mapinfoReady;
+  const info = mapinfo.parse(text);
+  verdict = info ? { map: info, text } : null;
+  verdictOpen = false;
+  renderVerdict();
+}
+
+// ---- Path of Building: what the copied item would change ---------------------------------------------
+// PoB's own comparison against your character (Character tab), as it shows it in its item tooltips.
+
+
+
+async function pobVerdict(text) {
+  lastItem = text;
+  const el = $('#pobv');
+  const seq = ++verdictSeq;
+  verdict = null;
+  if (!character.hasSheet()) { el.hidden = true; return; }
+  try {
+    const r = await character.compare(text, { onRefresh: () => { verdict = { pending: 'Updating your gear…' }; renderVerdict(); } });
+    if (seq !== verdictSeq) return; // another item came in meanwhile
+    const blocks = r ? pob.comparisons(r) : [];
+    verdict = r ? { name: r.name, blocks, why: r.why } : null;
+  } catch (e) {
+    if (seq !== verdictSeq) return;
+    verdict = { error: e.message };
+  }
+  verdictOpen = false;
+  renderVerdict();
+}
+
+function ageText() {
+  const ms = character.gearAge();
+  if (ms === null) return '';
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `gear ${s} s old` : `gear ${Math.round(s / 60)} min old`;
+}
+
+function renderVerdict() {
+  const el = $('#pobv');
+  el.hidden = !verdict;
+  if (!verdict) return;
+  const who = character.summary();
+  el.dataset.open = String(verdictOpen);
+  if (verdict.map) {
+    el.innerHTML = verdictOpen ? mapinfo.panelHTML(verdict.map) : mapinfo.stripHTML(verdict.map);
+    return;
+  }
+  if (verdict.jewel) {
+    el.dataset.open = 'false';
+    el.innerHTML = `<span class="pv-k">Timeless jewel</span><span class="pv-l">seed ${esc(verdict.jewel.seed)} · ${esc(verdict.jewel.leader)}</span><button class="pv-btn" data-act="jewel">Each socket ▸</button>`;
+    return;
+  }
+  if (verdict.pending || verdict.error) {
+    el.dataset.open = 'false';
+    el.innerHTML = `<span class="pv-k">PoB</span><span class="pv-l"${verdict.error ? ' data-tone="down"' : ''}>${esc(verdict.pending ?? verdict.error)}</span>`;
+    return;
+  }
+  if (!verdict.blocks.length) {
+    // PoB shows nothing when nothing changes: say why, and how old your gear is in PoB.
+    el.dataset.open = 'false';
+    const w = verdict.why ?? {};
+    const msg = w.same ? `same as your ${w.same}: no change` : w.noSlot ? 'not something you can equip' : `no change in ${(w.noChange ?? []).join(', ')}`;
+    el.innerHTML = `<span class="pv-k">PoB</span><span class="pv-l">${esc(msg)}</span><span class="pv-more">${esc(ageText())}</span><button class="pv-btn" data-act="regear">Update gear</button>`;
+    return;
+  }
+  if (!verdictOpen) {
+    const b = verdict.blocks[0];
+    const head = pob.headline(b);
+    el.innerHTML = `<span class="pv-k">PoB · ${esc(b.slot)}</span>${b.none ? '<span class="pv-l">no change</span>'
+      : head.map((l) => `<span class="pv-l" data-tone="${pob.tone(l)}">${esc(pob.plain(l))}</span>`).join('')}${verdict.blocks.length > 1 ? `<span class="pv-more">+${verdict.blocks.length - 1}</span>` : ''}`;
+  } else {
+    el.innerHTML = `<div class="pv-title">${esc(verdict.name)} <small>vs ${esc(who?.title ?? '')} (${esc(who?.mode ?? '')})</small></div>
+      <div class="pv-blocks">${verdict.blocks.map((b) => `<div class="pv-block"><h4>${esc(b.slot)}</h4>
+        ${b.replacing ? `<div class="pv-rep">${pob.colorize(b.replacing)}</div>` : ''}
+        ${b.none ? '<div class="muted">No changes</div>' : b.lines.map((l) => `<div class="tl">${pob.colorize(l)}</div>`).join('')}</div>`).join('')}</div>
+      <div class="pv-close">${esc(ageText())} · <button class="pv-btn" data-act="regear">Update gear</button> · tap to close</div>`;
+  }
+}
+deck.onTap($('#pobv'), async (e) => {
+  const mod = e.target.closest('[data-mod]');
+  if (mod && verdict?.map) {
+    await mapinfo.bump(mod.dataset.mod);
+    verdict.map = mapinfo.parse(verdict.text);
+    renderVerdict();
+    return;
+  }
+  if (verdict?.map) { verdictOpen = !verdictOpen; renderVerdict(); return; }
+  if (verdict?.jewel) { tools.open('jewels'); show('tools'); return; }
+  if (e.target.closest('[data-act=regear]')) {
+    verdict = { pending: 'Updating your gear…' };
+    renderVerdict();
+    await character.freshen('items');
+    if (lastItem) pobVerdict(lastItem);
+    return;
+  }
+  if (!verdict?.blocks?.length) return;
+  verdictOpen = !verdictOpen;
+  renderVerdict();
+});
+
+// ---- PoB links copied anywhere (a browser on the PC or the Mac) --------------------------------------
+
+const PoB_LINK = /^(https:\/\/(pobb\.in|pob\.codes\/b|maxroll\.gg\/poe\/pob|poe\.ninja\/(poe1\/)?pob)\/\S+|eN[0-9A-Za-z_=-]{200,})$/;
+
+function offerLink(code) {
+  const el = $('#prompt');
+  el.innerHTML = `<div class="pr-box"><b>Path of Building build copied</b><span>${esc(code.length > 70 ? `${code.slice(0, 70)}…` : code)}</span>
+    <span>As your build, it's the Character tab's Guide and the Leveling tab's route.</span>
+    <div class="pr-actions"><button data-a="no">Ignore</button><button data-a="use" class="primary">Use this build</button></div></div>`;
+  el.hidden = false;
+  el.onclick = (e) => {
+    const a = e.target.closest('button')?.dataset.a;
+    if (!a) return;
+    el.hidden = true;
+    if (a === 'use') { show('character'); build.set({ code, title: code.startsWith('http') ? code.replace(/^https:\/\//, '') : 'Copied build code' }); }
+  };
+}
+
+build.load(variant).then(() => {
+  character.init($('#character'), { variant, changed: () => { if (lastItem) pobVerdict(lastItem); } });
+  leveling.init($('#leveling'), { variant });
+});
+globalThis.deckpadPack = { deck, leveling, character, build, maps }; // for checking from a console or tools/snapshot.swift
 
 // ---- the Deck buttons -------------------------------------------------------------------------------
 // A Deck button (pack.json "buttons") has the agent on the PC press Ctrl+C over the item under the

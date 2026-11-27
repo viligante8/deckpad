@@ -1,0 +1,23 @@
+{
+  "id": "poe2",
+  "name": "Path of Exile 2",
+  "version": "0.1.0",
+  "description": "Exiled Exchange 2's price check (R4) and item info (R5), your character and build guide from Path of Building PoE2, Exile-UI's leveling guide and zone layouts following your log, the live session and the economy. Shares its code with the Path of Exile pack.",
+  "detect": [
+    {"process": "PathOfExile*.exe", "path": "*/Path of Exile 2/*"}
+  ],
+  "tail": [
+    "%EXE_DIR%/logs/Client.txt",
+    "%EXE_DIR%/logs/LatestClient.txt"
+  ],
+  "clipboard": {"match": "^(Item Class|Rarity): ", "anywhere": "^\\s*(https://(pobb\\.in|maxroll\\.gg/poe2/pob|poe2db\\.tw/pob|poe2?\\.ninja/(poe2/)?pob)/[A-Za-z0-9_/-]+|eN[0-9A-Za-z_=-]{200,})\\s*$"},
+  "buttons": {"R4": "price", "R5": "info"},
+  "press": ["ctrl+c", "ctrl+f", "ctrl+v", "enter"],
+  "paste": true,
+  "files": {
+    "pob2": {"dirs": ["%USERPROFILE%/Documents/Path of Building (PoE2)/Builds", "%USERPROFILE%/OneDrive/Documents/Path of Building (PoE2)/Builds", "~/Documents/Path of Building (PoE2)/Builds"], "ext": [".xml"]}
+  },
+  "services": ["pob"],
+  "network": ["poe.ninja", "pathofexile.com", "poeprices.info", "poe2wiki.net"],
+  "browse": ["poe2wiki.net", "poe2db.tw", "pathofexile.com", "poecdn.com", "poe.ninja", "craftofexile.com", "cloudflare.com", "jsdelivr.net", "googleapis.com", "gstatic.com"]
+}

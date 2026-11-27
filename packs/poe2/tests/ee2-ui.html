@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" style="font-size: 19px">
+<meta charset="utf-8">
+<title>Exiled Exchange 2 UI on a page</title>
+<link rel="stylesheet" href="../apt/assets/apt.css">
+<body style="margin: 0; background: #1a202c; height: 100vh">
+<div id="app" style="height: 100vh; position: relative"></div>
+<script type="module">
+// Exiled Exchange 2's widgets mounted on a page, fed an item the way its main process does (like
+// packs/poe/tests/apt-ui.html). http://127.0.0.1:8766/packs/poe2/tests/ee2-ui.html?item=/packs/poe/tests/items/mitts.txt
+window.__trace = [];
+globalThis.__APT_BASE__ = new URL('../apt/', location.href).href;
+try {
+  const apt = await import('../apt/apt.js');
+  window.__trace.push('imported');
+  apt.setHost({
+    proxy: (url, init = {}) => fetch('/api/packs/poe2/fetch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: `https://${url}`, method: init.method ?? 'GET', headers: Object.fromEntries(new Headers(init.headers ?? {})), body: init.body ?? null }),
+    }),
+  });
+  await apt.mount(document.querySelector('#app'));
+  window.__trace.push('mounted');
+  const file = new URLSearchParams(location.search).get('item');
+  if (file) apt.itemText(await (await fetch(file)).text(), new URLSearchParams(location.search).get('target') ?? 'price-check');
+} catch (e) { window.__err = String(e.stack ?? e); }
+</script>
+</body>
+</html>

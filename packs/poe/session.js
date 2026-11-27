@@ -1,12 +1,31 @@
-// Path of Exile's Client.txt -> a play session: where you are, map runs, deaths, levels.
-// Pure functions over log lines, so the same code rebuilds a session from the history and
-// keeps it current line by line. Works for PoE 1 and PoE 2 (same log format).
+// Path of Exile's Client.txt -> a play session: where you are, map runs, deaths, levels, and what each map
+// had in it. Pure functions over log lines, so the same code rebuilds a session from the history and keeps
+// it current line by line. Works for PoE 1 and PoE 2 (same log format).
+//
+// What a map had in it follows Exile-UI's map tracker (exileui/mapping.json, from exileui-sync.mjs): the
+// league NPCs' lines in the log (the game writes them there with "output all dialogue to chat" on) and its
+// side areas (a vaal area, a lab trial…), which belong to the map you're running rather than ending it.
 
 const LINE = /^(\d{4})\/(\d\d)\/(\d\d) (\d\d):(\d\d):(\d\d) \d+ \S+ \[\w+ Client \d+\] (.*)$/;
 const GENERATING = /^Generating level (\d+) area "([^"]+)"(?: with seed (\d+))?/;
 const ENTERED = /^: You have entered (.+?)\.?$/;
 const SLAIN = /^: (\S+) has been slain\.$/;
 const LEVEL_UP = /^: (\S+) \(([^)]+)\) is now level (\d+)$/;
+
+let tracking = { dialogue: {}, sideAreas: {}, skipAreas: [], killed: null };
+
+// Exile-UI's map tracking definitions for this game (exileui/mapping.json).
+export function configure(mapping, variant = 'poe1') {
+  const g = mapping?.[variant === 'poe2' ? 'poe2' : 'poe1'] ?? {};
+  const killed = mapping?.killed ? new RegExp(mapping.killed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('#', '([\\d,. ]+)')) : null;
+  tracking = { dialogue: g.dialogue ?? {}, sideAreas: g.sideAreas ?? {}, skipAreas: g.skipAreas ?? [], killed };
+}
+
+function sideArea(id) {
+  const low = id.toLowerCase();
+  for (const [name, part] of Object.entries(tracking.sideAreas)) if (low.includes(part.toLowerCase())) return name;
+  return null;
+}
 
 export function newSession() {
   return {
@@ -16,6 +35,7 @@ export function newSession() {
     zone: null,         // {name, id, level, kind, seed, since}
     pending: null,      // the "Generating level" before "You have entered"
     run: null,          // the map run in progress (also between portals, while in hideout)
+    kills: null,        // {count, at}: the last /kills answer
     runs: [],           // finished runs, oldest first
     deaths: [],         // {at, zone}
     levels: [],         // {level, at}
@@ -85,18 +105,29 @@ export function feed(s, line) {
     const area = s.pending ?? { level: null, id: '', seed: null };
     s.pending = null;
     const kind = areaKind(area.id, name);
+    const from = s.zone?.kind ?? null;
     s.zone = { name, id: area.id, level: area.level, kind, seed: area.seed, since: at };
-    if (kind === 'map') {
+    const side = s.run ? sideArea(area.id) : null; // (a vaal side area's id starts with "Map" too)
+    if (side) {
+      // Part of the map (Exile-UI's side areas): its time counts, and it's content.
+      s.zone.kind = 'map';
+      s.zone.side = side;
+      closeSegment(s.run, at);
+      s.run.inside = at;
+      if (!s.run.content.includes(side)) s.run.content.push(side);
+    } else if (kind === 'map') {
       const same = s.run && s.run.id === area.id && s.run.seed === area.seed && area.seed !== null;
       if (!same) {
         finishRun(s, at);
-        s.run = { name, id: area.id, level: area.level, seed: area.seed, start: at, end: null, time: 0, inside: at, deaths: 0, portals: 1 };
+        s.run = { name, id: area.id, level: area.level, seed: area.seed, start: at, end: null, time: 0, inside: at, deaths: 0, portals: 1, content: [], kills: null,
+          killsStart: s.kills && s.kills.at >= (s.leftMap ?? 0) ? s.kills.count : null };
       } else {
         s.run.inside = at;
-        s.run.portals += 1;
+        if (from === 'hideout' || from === 'town') s.run.portals += 1; // back through a portal (Exile-UI counts these)
       }
     } else if (s.run) {
       closeSegment(s.run, at);
+      s.leftMap = at; // a /kills answer from now on is the count before the next map
       // A campaign zone or another town means the map is over; hideout and town trips aren't.
       if (kind === 'campaign' || kind === 'area') finishRun(s, at);
     }
@@ -107,6 +138,25 @@ export function feed(s, line) {
     s.deaths.push({ at, zone: s.zone?.name ?? null });
     if (s.run && s.zone?.kind === 'map') s.run.deaths += 1;
     return 'death';
+  }
+  if (tracking.killed && (m = tracking.killed.exec(msg))) {
+    // The /kills answer (a running total): like Exile-UI, a map's kills are the total after it (in the
+    // hideout or town) minus the total before it (the last answer before the map started).
+    const count = Number(m[1].replace(/[,. ]/g, ''));
+    if (s.run && (s.zone?.kind === 'hideout' || s.zone?.kind === 'town') && s.run.killsStart !== null) s.run.kills = count - s.run.killsStart;
+    else if (s.run && s.zone?.kind === 'map' && s.run.killsStart === null) s.run.killsStart = count;
+    s.kills = { count, at };
+    return 'kills';
+  }
+  // A league NPC talking while you're in a map (not in that league's own instances).
+  if (s.run && s.zone?.kind === 'map' && !tracking.skipAreas.some((a) => s.zone.id.toLowerCase().includes(a))) {
+    for (const [name, ids] of Object.entries(tracking.dialogue)) {
+      if (s.run.content.includes(name) || s.zone.id.toLowerCase().includes(name)) continue;
+      if (ids.some((id) => msg.includes(id))) {
+        s.run.content.push(name);
+        return 'content';
+      }
+    }
   }
   if ((m = LEVEL_UP.exec(msg))) {
     s.character = m[1];
