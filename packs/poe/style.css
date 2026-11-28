@@ -657,3 +657,6 @@ button.primary { background: var(--gold); border-color: var(--gold); color: var(
 .nav-ptr { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 3px solid var(--sel); background: #5ccbe833; }
 .nav-hint { position: absolute; left: calc(var(--rail) + 12px); top: 10px; padding: 8px 14px; background: var(--bg); border: 1px solid var(--sel); color: var(--sel); font: 600 var(--t-xs)/1 var(--f-ui); }
 body.nav-on .rail { box-shadow: inset -3px 0 0 var(--sel); }
+
+/* the screen page's corner button sits over the top right pane's header */
+.tab[data-corner=tr] .ch-head, .tab[data-corner=tr] .lv-head, .tab[data-corner=tr] #tl-nav, .tab[data-corner=tr] .eco-head, .tab[data-corner=tr] .wl-nav { padding-right: 60px; }

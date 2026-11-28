@@ -230,6 +230,8 @@ function apply() {
     if (p) {
       Object.assign(s.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px`, right: 'auto', bottom: 'auto' });
       s.dataset.size = sizeClass(p);
+      // the pane under the screen page's corner button (top right) leaves its header room for it
+      s.dataset.corner = p.y < 4 && p.x + p.w > area.w - 4 ? 'tr' : '';
     }
   }
   const before = shownViews;

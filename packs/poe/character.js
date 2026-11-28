@@ -342,7 +342,8 @@ let treeReady = false;
 
 function treeLinks() {
   const g = sheets.guide?.tree?.specs ?? [];
-  const m = sheets.me?.tree?.specs?.find((x) => x.active) ?? null;
+  // (an empty tree is a worker with nothing imported yet, not your character)
+  const m = sheets.me?.tree?.points ? sheets.me.tree.specs?.find((x) => x.active) ?? null : null;
   return {
     guide: g.filter((x) => x.url).map((x) => ({ name: pob.plain(x.title), version: x.version, url: x.url })),
     mine: m?.url ? { name: src.character ?? 'You', version: m.version, url: m.url } : null,
