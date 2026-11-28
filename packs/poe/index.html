@@ -4,26 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
   <title>Path of Exile · DeckPad</title>
+  <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <nav class="rail">
-    <button data-tab="session" aria-selected="true"><i>⏱</i><b>Session</b></button>
-    <button data-tab="item"><i>◆</i><b>Item</b></button>
-    <button data-tab="economy"><i>⚖</i><b>Economy</b></button>
-    <button data-tab="wealth"><i>◈</i><b>Wealth</b></button>
-    <button data-tab="character"><i>☗</i><b>Character</b></button>
-    <button data-tab="leveling"><i>⇡</i><b>Leveling</b></button>
-    <button data-tab="tools"><i>✦</i><b>Tools</b></button>
-    <button data-tab="live"><i>⚡</i><b>Live</b></button>
-    <button data-tab="web"><i>◎</i><b>Web</b></button>
+  <!-- Workspaces (workspaces.js): activities, each a layout of the views below, split side by side. -->
+  <nav class="rail" id="rail">
+    <div class="ws-list" id="ws-list"></div>
     <span class="grow"></span>
+    <button class="ws-btn ws-gear" id="ws-settings" aria-label="Settings"></button>
     <div class="status" id="status"><span class="dot"></span><span id="status-text">connecting</span></div>
   </nav>
 
   <main>
-    <section class="tab active" data-tab="session">
+    <section class="tab" data-tab="session">
       <div class="zone" id="zone">
         <div class="zone-main">
           <span class="kind" id="zone-kind">–</span>
@@ -90,6 +85,9 @@
     <!-- DeckPad's browser view sits over this area (screen.qml), keeping its page while other tabs show. -->
     <section class="tab web-tab" data-tab="web">
       <div class="webdock" id="webdock"><span>Web pages open here on the Deck: links from the other tabs, and the Sites page.</span></div>
+    </section>
+    <section class="tab ch-tab" data-tab="settings">
+      <div class="ch" id="settings"></div>
     </section>
   </main>
   <div class="prompt" id="prompt" hidden></div>

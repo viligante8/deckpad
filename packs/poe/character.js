@@ -356,6 +356,9 @@ function showTree(on) {
   }
 }
 
+// The picker (your characters, your builds), for Settings.
+export function openPicker() { view = 'pick'; render(); loadPicker(); }
+
 // The tree view for other tabs (the Leveling tab's "Full tree").
 export function openTree() { showView('tree'); }
 export const trees = () => treeLinks();

@@ -1,0 +1,55 @@
+/* DeckPad's look for the game packs: a dark "glass cockpit" read at arm's length. Colour carries
+   meaning, one meaning each, as on flight displays:
+     --sel      what you chose or set (the workspace you're in, a pressed option, your filters)
+     --target   the guide, the goal, the route: where you're heading (the tree's nodes to take, a goal)
+     --live     engaged, live, connected, a gain
+     --caution  stale, waiting, rate-limited, missing
+     --alert    an error, a loss, a death
+   Everything else is graphite and bone. Panes are square and meet at 2 px gutters; a bordered fill means
+   "you can tap this", data never sits in a box. Barlow (OFL, fonts/OFL.txt) and Phosphor icons (MIT,
+   icons/LICENSE) are bundled, so the Deck and a desktop browser look the same, offline.
+   Linked by every page of the pack, its frames included (APT, exile-leveling, the tree). */
+
+@font-face { font-family: "Barlow SC"; src: url(fonts/BarlowSemiCondensed-Regular.ttf); font-weight: 400; }
+@font-face { font-family: "Barlow SC"; src: url(fonts/BarlowSemiCondensed-Medium.ttf); font-weight: 500; }
+@font-face { font-family: "Barlow SC"; src: url(fonts/BarlowSemiCondensed-SemiBold.ttf); font-weight: 600; }
+@font-face { font-family: "Barlow SC"; src: url(fonts/BarlowSemiCondensed-Bold.ttf); font-weight: 700; }
+@font-face { font-family: "Barlow"; src: url(fonts/Barlow-Regular.ttf); font-weight: 400; }
+@font-face { font-family: "Barlow"; src: url(fonts/Barlow-Medium.ttf); font-weight: 500; }
+
+:root {
+  /* surfaces: cool graphite in three steps */
+  --bg: #0b0d10; --surface: #11151a; --raise: #1a2027; --press: #232b33;
+  --rule: #222a32; --rule-2: #34404b;
+  /* ink: warm bone (contrast on --surface: 14.7, 8.4, 5.0) */
+  --ink: #ebe6da; --ink-2: #aab0b5; --ink-3: #7f878e;
+  /* signals */
+  --sel: #5ccbe8; --on-sel: #06222b;
+  --target: #e27ad0;
+  --live: #6fd88a;
+  --caution: #f2b632;
+  --alert: #ff6153;
+  /* the game's own colours keep their meaning */
+  --unique: #c97a3a; --rare: #e6d35a; --magic: #8a8cff; --normal: #d0d0d0; --gem: #2fb6a6; --currency: #b8a37a; --card: #9ec7e8;
+  /* type */
+  --f-ui: "Barlow SC", "Noto Sans", sans-serif;
+  --f-text: "Barlow", "Noto Sans", sans-serif;
+  --t-xs: 15px; --t-s: 18px; --t-m: 22px; --t-l: 28px; --t-xl: 40px; --t-xxl: 64px;
+  /* space and shape */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --hit: 64px; --hit-min: 56px; --r-ctl: 6px; --r-tag: 3px; --gutter: 2px; --rail: 112px;
+
+  /* the names the views were written with, onto the tokens */
+  --panel: var(--surface); --panel-2: var(--raise); --line: var(--rule); --line-2: var(--rule-2);
+  --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3);
+  --gold: var(--sel); --good: var(--live); --warn: var(--caution); --bad: var(--alert);
+}
+
+html, body { background: var(--bg); color: var(--ink); font-family: var(--f-ui); font-variant-numeric: tabular-nums; }
+
+/* an icon: <i class="ic" style="--i: url(icons/timer.svg)"></i>, coloured by currentColor */
+.ic { display: inline-block; width: 28px; height: 28px; flex: none; background: currentColor;
+  -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+
+/* small-caps section labels, instead of tracked uppercase */
+.label-sc { font: 600 19px/1 var(--f-ui); font-variant-caps: all-small-caps; letter-spacing: .04em; color: var(--ink-3); }

@@ -7,6 +7,9 @@ import * as mapinfo from './mapinfo.js';
 import * as tools from './tools.js';
 import * as wealth from './wealth.js';
 import * as live from './live.js';
+import * as workspaces from './workspaces.js';
+import * as settingsView from './settings.js';
+import * as prefs from './prefs.js';
 import { EUI, PACK } from './shared.js';
 import { keyboard } from './keyboard.js';
 
@@ -40,19 +43,25 @@ let leagueList = [];
 let cat = 0;
 let page = 0;
 
-// ---- tabs ------------------------------------------------------------------------------------
+// ---- workspaces and views ---------------------------------------------------------------------
+// The rail picks a workspace (workspaces.js): a layout of these views. A view coming into sight starts
+// what it needs; show(view) brings one on screen, going to its workspace if the current one lacks it.
 
-function show(tab) {
-  for (const b of document.querySelectorAll('.rail button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
-  for (const s of document.querySelectorAll('main .tab')) s.classList.toggle('active', s.dataset.tab === tab);
-  dockBrowser(tab === 'web');
-  if (tab === 'economy') loadPrices();
-  if (tab === 'leveling') leveling.start();
-  if (tab === 'tools') tools.open(); else tools.close();
-  if (tab === 'wealth') wealth.open();
-  live.shown(tab === 'live');
+const show = (view) => workspaces.reveal(view);
+
+function viewsChanged(now, before) {
+  const editing = document.body.classList.contains('editing');
+  const on = (v) => now.has(v) && !before.has(v);
+  if (on('economy')) loadPrices();
+  if (on('leveling')) leveling.start();
+  if (on('tools')) tools.open();
+  if (!now.has('tools') || editing) tools.close();
+  if (on('wealth')) wealth.open();
+  if (on('settings')) settingsView.refresh();
+  live.shown(now.has('live'));
+  // The browser view (native, over the page) follows the Web view's pane; never while editing.
+  requestAnimationFrame(() => dockBrowser(now.has('web') && !editing));
 }
-for (const b of document.querySelectorAll('.rail button')) deck.onTap(b, () => show(b.dataset.tab));
 
 // The Web tab: DeckPad's browser view docked over #webdock (the screen page around this one places it).
 // It keeps its page while other tabs show; a link opened from any tab (window.open) comes back here.
@@ -65,8 +74,11 @@ window.addEventListener('message', (e) => {
   if (e.source === window.parent && e.data?.deckpad === 'browser-opened') show('web');
 });
 dockBrowser(false); // tell the screen app this page docks the browser
-if (location.hash.length > 1) show(location.hash.slice(1).split('/')[0]); // #economy, #character/pick, #tools/lab…, for building and testing
+// #item, #mapping, #character/pick, #tools/lab…: a view or workspace, for building and testing
 if (/^#tools\/\w+$/.test(location.hash)) tools.open(location.hash.split('/')[1]);
+$('#ws-settings').innerHTML = `<i class="ic" style="--i:url(${new URL('./icons/gear-six.svg', import.meta.url).href})"></i>`;
+prefs.load(variant);
+workspaces.init({ variant, main: $('main'), rail: $('#rail'), changed: viewsChanged, toast: (t) => toast(t) });
 
 // ---- game and log ----------------------------------------------------------------------------
 
@@ -114,7 +126,8 @@ deck.on('lines', (lines, { reset }) => {
     const skew = Date.now() - session.now;
     offset = Math.abs(skew) > 120_000 ? skew : 0; // a few seconds don't matter; time zones do
   }
-  if (zoneChanged && !reset && session.zone?.kind === 'map') show('session');
+  // campaign, town, hideout or map: the workspace set for it ("area" is the rest: labyrinth, side areas, delve)
+  if (zoneChanged && !reset && session.zone && session.zone.kind !== 'area') workspaces.areaKind(session.zone.kind);
   renderSession();
   if (!reset) apt.log(lines); // APT reads the game's log too (its client-log)
 });
@@ -183,6 +196,12 @@ function toast(text) {
 maps.init($('#maps'), { variant, note: (t) => toast(t) }).then(renderSession);
 if ($('#wealth')) wealth.init($('#wealth'), { variant, toast, goto: (tab) => show(tab) });
 live.init($('#live'), { variant, toast, show: (tab) => show(tab) });
+settingsView.init($('#settings'), {
+  variant,
+  open: (what) => {
+    if (what === 'builds') { show('character'); character.openPicker(); } else show(what);
+  },
+});
 tools.init($('#tools'), {
   variant,
   toast,
@@ -192,7 +211,7 @@ tools.init($('#tools'), {
     skill: character.mainSkill?.() ?? null,
   }),
 });
-setInterval(() => { if (document.querySelector('main .tab.active')?.dataset.tab === 'session') renderSession(); }, 1000);
+setInterval(() => { if (workspaces.isShown('session')) renderSession(); }, 1000);
 
 // ---- item: Awakened PoE Trade ---------------------------------------------------------------------
 // Every copied item goes to APT's own price check (aptview.js); the "info" button sends the next one to
@@ -314,7 +333,7 @@ function placeVerdict() {
   el.style.right = `${host.right - (fr.left + br.right)}px`;
   el.style.bottom = `${host.bottom - (fr.top + br.top) + 8}px`;
 }
-setInterval(() => { if (verdict && $('main .tab.active')?.dataset.tab === 'item') placeVerdict(); }, 700);
+setInterval(() => { if (verdict && workspaces.isShown('item')) placeVerdict(); }, 700);
 
 function renderVerdict() {
   const el = $('#pobv');
@@ -475,7 +494,7 @@ async function loadPrices() {
     renderEconomy();
   } catch (e) {
     $('#eco-list').innerHTML = `<div class="muted">${e.retry ? esc(e.message) : `Couldn't load prices: ${esc(e.message)}`}</div>`;
-    if (e.retry) setTimeout(() => { if ($('main .tab.active')?.dataset.tab === 'economy') loadPrices(); }, e.retry * 1000);
+    if (e.retry) setTimeout(() => { if (workspaces.isShown('economy')) loadPrices(); }, e.retry * 1000);
   }
 }
 
