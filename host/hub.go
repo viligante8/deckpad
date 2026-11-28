@@ -167,6 +167,7 @@ func (h *Hub) Run(ctx context.Context) error {
 		go h.simulate(ctx, pack, file)
 	}
 	if h.opt.LocalAgent {
+		deckKeysURL = h.opt.DeckURL + "/api/keys" // its presses can go through the Deck's keyboard
 		go runAgent(ctx, fmt.Sprintf("127.0.0.1:%d", AgentPort))
 	}
 	h.warmServices(ctx)

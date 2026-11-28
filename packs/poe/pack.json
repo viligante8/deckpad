@@ -10,7 +10,8 @@
   "tail": [
     "%EXE_DIR%/logs/Client.txt",
     "%EXE_DIR%/logs/LatestClient.txt",
-    "~/Library/Application Support/Path of Exile/Cache/Logs/Client.txt"
+    "~/Library/Application Support/Path of Exile/Cache/Logs/Client.txt",
+    "~/Library/Caches/com.GGG.PathOfExile/Logs/Client.txt"
   ],
   "clipboard": {"match": "^(Item Class|Rarity): ", "anywhere": "^\\s*(https://(pobb\\.in|pob\\.codes/b|maxroll\\.gg/poe/pob|poe\\.ninja/(poe1/)?pob)/[A-Za-z0-9_/-]+|eN[0-9A-Za-z_=-]{200,})\\s*$"},
   "buttons": {"R4": "price", "R5": "info"},

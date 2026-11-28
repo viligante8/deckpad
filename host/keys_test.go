@@ -46,3 +46,18 @@ func TestManifestButtonsAndPress(t *testing.T) {
 		t.Error("an unknown key in press should be refused")
 	}
 }
+
+func TestDeckMacro(t *testing.T) {
+	codes, _ := parseChord("ctrl+c")
+	if m, _ := deckMacro(codes, nil); m != "{ctrl+c}" {
+		t.Fatalf("ctrl+c → %s", m)
+	}
+	codes, _ = parseChord("ctrl+shift+f5")
+	if m, _ := deckMacro(codes, nil); m != "{ctrl+shift+f5}" {
+		t.Fatalf("ctrl+shift+f5 → %s", m)
+	}
+	codes, _ = parseChord("enter")
+	if m, _ := deckMacro(codes, nil); m != "{enter}" {
+		t.Fatalf("enter → %s", m)
+	}
+}

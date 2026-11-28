@@ -94,7 +94,25 @@ func (c *clipWatcher) poll() (string, bool) {
 	return text, true
 }
 
-func pressChord(codes []uint16) error { return errNoPress }
+// pressChord: macOS lets programs press keys only with the Accessibility permission, so the Deck's own
+// USB keyboard types the chord (the agent in the hub, on the Mac the Deck is plugged into). Path of
+// Exile on the Mac copies an item with Ctrl+C but takes text-box chords with Cmd (Ctrl+F, Ctrl+V
+// elsewhere), as Awakened PoE Trade presses them there.
+func pressChord(codes []uint16) error {
+	return pressOnDeck(codes, func(mods []string, key string) []string {
+		if key == "c" {
+			return mods
+		}
+		out := make([]string, len(mods))
+		for i, m := range mods {
+			if m == "ctrl" {
+				m = "cmd"
+			}
+			out[i] = m
+		}
+		return out
+	})
+}
 
 // readClipboard: the text on the clipboard now (pbpaste).
 func readClipboard() (string, bool) {
@@ -102,6 +120,11 @@ func readClipboard() (string, bool) {
 	return string(out), err == nil
 }
 
-func writeClipboard(text string) error { return errNoPress }
+// writeClipboard: text onto the clipboard (pbcopy).
+func writeClipboard(text string) error {
+	cmd := exec.Command("pbcopy")
+	cmd.Stdin = strings.NewReader(text)
+	return cmd.Run()
+}
 
 func (c *clipWatcher) skip() {}
