@@ -67,7 +67,7 @@ function render() {
       ${row('Awakened PoE Trade', 'Its own settings: the gear at the top left of the Item view', '<button class="st-btn" data-go="item">Open</button>')}`,
     screen: () => `
       ${row('Clock', '', seg('clock24', p.clock24, [[true, '14:05'], [false, '2:05 PM']]))}
-      ${row('Hold to control the screen', 'While held, the d-pad moves a highlight (A taps, B goes back), the right trackpad points and clicks, L1/R1 change workspace. The game gets nothing meanwhile. Kept on the Deck.', `<div class="st-seg">${['L4', 'L5', 'off'].map((b) => `<button data-navbtn="${b}" aria-pressed="${navButton === b}">${b === 'off' ? 'Off' : b}</button>`).join('')}</div>`)}
+      ${row('Hold to control the screen', 'While held, the d-pad moves a highlight (A taps, B goes back), the right trackpad points and clicks, L1/R1 change workspace. The game gets nothing meanwhile. Kept on the Deck. (L4 is also Travel to Hideout for the newest live-search hit: as the hold button, it only holds.)', `<div class="st-seg">${['L4', 'L5', 'off'].map((b) => `<button data-navbtn="${b}" aria-pressed="${navButton === b}">${b === 'off' ? 'Off' : b}</button>`).join('')}</div>`)}
       ${row('Send input to the host', 'DeckPad\'s own Status screen: the controller only reaches the host while DeckPad is open', '<span class="muted">Status tab</span>')}`,
     about: () => `
       ${row('Pack', esc(deck.pack?.id ?? 'poe'), `<span class="muted">${esc(game === 'poe2' ? 'Path of Exile 2' : 'Path of Exile')}</span>`)}

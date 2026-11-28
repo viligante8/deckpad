@@ -468,6 +468,7 @@ globalThis.deckpadPack = { deck, leveling, character, build, maps, keyboard }; /
 // cursor; the copy then arrives like any other.
 
 deck.on('button', async (action) => {
+  if (action === 'travel') { live.travelNewest(); return; } // Travel to Hideout: the newest live-search hit
   if (action !== 'price' && action !== 'info') return;
   nextTarget = action === 'info' ? 'item-check' : 'price-check';
   show('item');

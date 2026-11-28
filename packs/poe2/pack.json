@@ -11,7 +11,7 @@
     "%EXE_DIR%/logs/LatestClient.txt"
   ],
   "clipboard": {"match": "^(Item Class|Rarity): ", "anywhere": "^\\s*(https://(pobb\\.in|maxroll\\.gg/poe2/pob|poe2db\\.tw/pob|poe2?\\.ninja/(poe2/)?pob)/[A-Za-z0-9_/-]+|eN[0-9A-Za-z_=-]{200,})\\s*$"},
-  "buttons": {"R4": "price", "R5": "info"},
+  "buttons": {"R4": "price", "R5": "info", "L4": "travel"},
   "press": ["ctrl+c", "ctrl+f", "ctrl+v", "enter"],
   "paste": true,
   "files": {

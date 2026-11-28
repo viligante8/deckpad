@@ -127,7 +127,38 @@
       online: !!l.account?.online,
       indexed: l.indexed ?? null,
       mods: [...(it.enchantMods ?? []), ...(it.implicitMods ?? []), ...(it.fracturedMods ?? []), ...(it.explicitMods ?? []), ...(it.craftedMods ?? [])].slice(0, 10),
+      hideout: l.hideout_token || null,   // "Travel to Hideout" (an instant buyout in the seller's hideout)
+      expires: tokenExp(l.hideout_token), // when that token stops working (s), as the site reads it
     };
+  }
+
+  function tokenExp(t) {
+    try { return JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp || 0; } catch { return 0; }
+  }
+
+  // Travel to Hideout: what the site's own button sends (POST whisper with the listing's hideout token, and
+  // its "continue" token when the seller is in demand), once per call. DeckPad calls it only on a tap or
+  // a Deck button press: one press, one travel, never on its own (GGG's policy for tools).
+  let travelUntil = 0;
+  async function travel(c) {
+    if (!SAFE.test(String(c.key)) || typeof c.token !== 'string' || c.token.length > 4096) return;
+    const done = (e) => emit({ type: 'travel', key: c.key, id: c.id, ...e });
+    if (Date.now() < travelUntil) { done({ error: `trade limit: wait ${Math.ceil((travelUntil - Date.now()) / 1000)} s` }); return; }
+    try {
+      const r = await fetch(`${base(c)}/whisper`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: c.token, ...(c.cont ? { continue: c.cont } : {}) }),
+      });
+      const after = Number(r.headers.get('Retry-After')) || 0;
+      travelUntil = Date.now() + (r.status === 429 ? (after || 60) * 1000 : paceFrom(r.headers));
+      const d = await r.json().catch(() => null);
+      if (r.status === 429) { done({ error: `trade limit: wait ${after || 60} s` }); return; }
+      if (d?.success) done({ ok: true });
+      else if (d?.continue) done({ inDemand: d.continue });
+      else done({ error: d?.error?.message || `the trade site said ${r.status}`, expired: d?.error?.code === 1 });
+    } catch (e) {
+      done({ error: String(e?.message ?? e) });
+    }
   }
 
   async function live(c) {
@@ -167,6 +198,7 @@
       if (c.op === 'live') live(c).catch((e) => emit({ type: 'state', key: c.key, state: 'error', error: String(e?.message ?? e) }));
       else if (c.op === 'stop') stop(c.key);
       else if (c.op === 'stopAll') for (const k of [...feeds.keys()]) stop(k);
+      else if (c.op === 'travel') travel(c);
     },
     drain() {
       if (!out.length) return null;

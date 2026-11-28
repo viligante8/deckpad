@@ -494,6 +494,13 @@ crafting hints.
   toast, a rumble of the Deck, a badge; tap to open the search in the Web tab. On the Deck the feed connected ("live") but no
   listing arrived in two minutes on a broad search; the status line now shows sign-in, listings seen and fetch errors. **Not
   yet verified end to end.**
+- **Travel to Hideout** (2026-11-28, owner): a Travel button on each live hit and the Deck's L4 (pack.json `buttons`) for the
+  newest. Each press sends what the trade site's own button sends, once (`tradeagent.js` `travel`: POST `/api/trade/whisper`
+  with the listing's `hideout_token`, plus the `continue` token when the seller is in demand), from the trade page with the
+  Web tab's sign-in. Never automatic: the owner asked for auto-travel on new hits and chose this after GGG's policy (one action
+  per press). In demand: the same button, same place, says "teleport anyway?" and the next press (tap or L4) confirms; a buzz
+  for sent, two for in demand. The site's own click handler sends mouse-event details in a debug mode, so a script clicking its
+  button would look like a bot: DeckPad sends the request instead. Verified headless with simulated hits; not yet in game.
 - **Pages inside a tab** (`webpanel.js`, `screen.qml`'s `panelView`, a second view on the same profile with Back/↻/⌂):
   Tools → Lab showed poelab.com there; it now shows the day's layout images instead (gotcha 27). Wealthy Exile uses it.
 - **Wealthy Exile in its own workspace** (2026-11-28, owner: "rather than reinvent wealthy exile… nesting it"; a native tracker

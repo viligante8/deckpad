@@ -15,7 +15,7 @@
     "~/Library/Caches/com.GGG.PathOfExile/Logs/Client.txt"
   ],
   "clipboard": {"match": "^(Item Class|Rarity): ", "anywhere": "^\\s*(https://(pobb\\.in|pob\\.codes/b|maxroll\\.gg/poe/pob|poe\\.ninja/(poe1/)?pob)/[A-Za-z0-9_/-]+|eN[0-9A-Za-z_=-]{200,})\\s*$"},
-  "buttons": {"R4": "price", "R5": "info"},
+  "buttons": {"R4": "price", "R5": "info", "L4": "travel"},
   "press": ["ctrl+c", "ctrl+f", "ctrl+v", "enter"],
   "paste": true,
   "files": {

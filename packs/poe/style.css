@@ -644,7 +644,13 @@ button.primary { background: var(--gold); border-color: var(--gold); color: var(
 .lv2-btn.x { min-width: 44px; }
 .lv2-hits { min-height: 0; overflow: hidden; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 8px; }
 .lv2-hits > .item-empty { grid-column: 1 / -1; grid-row: 1 / -1; }
-.lv2-hit { min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--panel); text-align: left; overflow: hidden; }
+.lv2-hit { min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+.lv2-hit-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow: hidden; }
+/* Travel: one size and place whatever it says (In demand included), so the second press lands */
+.lv2-travel { flex: none; height: 52px; margin: 0 8px 8px; border-radius: var(--r-ctl); border: 1px solid var(--sel); background: var(--panel-2); color: var(--sel); font: 600 var(--t-s) var(--f-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv2-travel[data-tstate=demand] { border-color: var(--caution); color: var(--bg); background: var(--caution); }
+.lv2-travel[data-tstate=sent] { border-color: var(--good); color: var(--good); }
+.lv2-travel:disabled:not([data-tstate=sent]) { opacity: .4; }
 .lv2-hit:first-child { border-color: var(--good); }
 .lv2-hit-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .lv2-hit-head b { font-size: 15px; }
@@ -665,7 +671,9 @@ button.primary { background: var(--gold); border-color: var(--gold); color: var(
 .tab[data-tab=live][data-size=strip] .lv2 { grid-template-columns: minmax(0, 1fr); }
 .tab[data-tab=live][data-size=strip] .lv2-list { display: none; }
 .tab[data-tab=live][data-size=strip] .lv2-hits { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-auto-rows: 0; }
-.tab[data-tab=live][data-size=strip] .lv2-hit { flex-direction: row; align-items: center; gap: 24px; border: 0; background: none; padding: 0; }
+.tab[data-tab=live][data-size=strip] .lv2-hit { flex-direction: row; align-items: center; gap: 12px; border: 0; background: none; padding: 0; }
+.tab[data-tab=live][data-size=strip] .lv2-hit-main { flex-direction: row; align-items: center; gap: 24px; padding: 0; }
+.tab[data-tab=live][data-size=strip] .lv2-travel { width: 300px; margin: 0; }
 .tab[data-tab=live][data-size=strip] .lv2-mods { display: none; }
 .tab[data-tab=live][data-size=strip] .item-empty { flex-direction: row; align-items: baseline; max-width: none; margin: auto 0; gap: 16px; text-align: left; font-size: var(--t-xs); }
 .tab[data-tab=live][data-size=strip] .item-empty b { font-size: var(--t-m); white-space: nowrap; }

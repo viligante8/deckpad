@@ -4,6 +4,11 @@
 // they use your sign-in from the Web tab, as the site's own live search does; new listings come here with
 // a toast and a buzz of the Deck. Tap one to open its search on the trade site in the Web tab and buy.
 //
+// Travel to Hideout (instant buyout listings): the Travel button on a hit, or the Deck's travel button
+// (pack.json "buttons", L4) for the newest hit. Each press sends the site's own request once; nothing
+// travels by itself (GGG's policy: one action per press). A seller in demand turns the same button into
+// "Teleport anyway?" in the same place, and the next press confirms.
+//
 // Searches are kept in the hub's store (live-<game>); at most 5 run at once (as on the trade site).
 
 import { deck } from '/sdk/deckpad.js';
@@ -13,6 +18,7 @@ const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const MAX_ON = 5;
 const KEEP = 60; // hits kept per search
+const TRAVEL_SLACK = 5; // s: a hideout token this close to expiring counts as expired
 
 let root = null;
 let game = 'poe1';
@@ -95,6 +101,13 @@ function onMessage(e) {
       st.state = ev.state;
       st.error = ev.error ?? (ev.state === 'open' ? null : st.error);
       if (ev.search && ev.search !== s.search) { s.search = ev.search; save(); }
+    } else if (ev.type === 'travel') {
+      const h = st.hits.find((x) => x.id === ev.id);
+      if (!h) continue;
+      // A buzz says how it went without looking: one for sent, two for "in demand, press again".
+      if (ev.ok) { h.travel = 'sent'; h.cont = null; note(`Teleporting to ${h.seller || 'the seller'}'s hideout…`); buzz(1); }
+      else if (ev.inDemand) { h.travel = 'demand'; h.cont = ev.inDemand; note('In demand: press again to teleport anyway'); buzz(2); }
+      else { h.travel = ev.expired ? 'expired' : null; h.cont = null; note(ev.expired ? 'That listing has expired: refresh the search' : `Travel: ${ev.error}`); }
     } else if (ev.type === 'hits') {
       const fresh = ev.items.filter((it) => !st.hits.some((h) => h.id === it.id)).map((it) => ({ ...it, at: Date.now() }));
       if (!fresh.length) continue;
@@ -107,6 +120,12 @@ function onMessage(e) {
     }
   }
   render();
+}
+
+function buzz(times) {
+  if (!prefs.get('liveRumble')) return;
+  const v = prefs.get('liveStrength');
+  for (let i = 0; i < times; i++) setTimeout(() => window.parent.postMessage({ deckpad: 'rumble', left: v, right: v, ms: 120 }, '*'), i * 260);
 }
 
 function badge() {
@@ -150,13 +169,43 @@ function render() {
         <button class="lv2-btn" data-open="${esc(s.key)}">Site</button>
         <button class="lv2-btn x" data-del="${esc(s.key)}">✕</button></div>`;
     }).join('')}</aside>
-    <section class="lv2-hits">${hits.length ? hits.map((h) => `<button class="lv2-hit" data-hit="${esc(h.s.key)}">
+    <section class="lv2-hits">${hits.length ? hits.map((h) => `<div class="lv2-hit">
+        <button class="lv2-hit-main" data-hit="${esc(h.s.key)}">
         <div class="lv2-hit-head"><b data-rarity="${esc(String(h.rarity ?? '').toLowerCase())}">${esc(h.name || h.type)}</b>${h.name ? `<small>${esc(h.type)}</small>` : ''}
           <span class="lv2-price">${esc(price(h))}</span></div>
         <div class="lv2-mods">${h.mods.slice(0, 4).map((m) => `<span>${esc(m)}</span>`).join('')}</div>
         <div class="lv2-meta">${esc(h.s.label)} · ${esc(h.seller)}${h.online ? ' · online' : ''} · listed ${esc(ago(h.indexed))} ago${h.corrupted ? ' · corrupted' : ''}</div>
-      </button>`).join('') : `<div class="item-empty"><b>Waiting for new listings</b><span>${sel ? esc(searches.find((s) => s.key === sel).label) : 'All live searches'}: anything listed from now on shows here.</span></div>`}</section>
+        </button>${travelButton(h)}
+      </div>`).join('') : `<div class="item-empty"><b>Waiting for new listings</b><span>${sel ? esc(searches.find((s) => s.key === sel).label) : 'All live searches'}: anything listed from now on shows here.</span></div>`}</section>
   </div>`;
+}
+
+// The Travel button: always the same size and place, whatever it says, so a second press lands.
+function travelButton(h) {
+  if (!h.hideout) return '';
+  const state = canTravel(h) ? h.travel ?? 'ready' : 'expired';
+  const label = { ready: 'Travel', sending: 'Sending…', sent: 'Teleporting', demand: 'In demand: teleport anyway?', expired: 'Expired' }[state];
+  return `<button class="lv2-travel" data-travel="${esc(h.s.key)}|${esc(h.id)}" data-tstate="${state}" ${state === 'expired' || state === 'sent' || state === 'sending' ? 'disabled' : ''}>${esc(label)}</button>`;
+}
+
+const canTravel = (h) => !!h.hideout && h.travel !== 'expired' && (!h.expires || h.expires - TRAVEL_SLACK > Date.now() / 1000);
+
+function travel(s, h) {
+  if (!canTravel(h) || h.travel === 'sending' || h.travel === 'sent') return false;
+  h.travel = 'sending';
+  send({ op: 'travel', key: s.key, api: s.api, id: h.id, token: h.hideout, cont: h.cont ?? undefined });
+  render();
+  return true;
+}
+
+// The Deck's travel button: the newest hit you can still travel to (one in demand first: that press
+// confirms it). One press, one request.
+export function travelNewest() {
+  const all = searches.flatMap((s) => (status[s.key]?.hits ?? []).map((h) => ({ s, h }))).sort((a, b) => b.h.at - a.h.at);
+  const pick = all.find(({ h }) => h.travel === 'demand' && canTravel(h)) ?? all.find(({ h }) => canTravel(h) && !h.travel);
+  if (!pick) { note(all.length ? 'No listing to travel to: the newest have expired or were sent' : 'No live search hits yet'); return; }
+  note(`Travelling to ${pick.h.seller || 'the seller'}: ${pick.h.name || pick.h.type}, ${price(pick.h)}`);
+  travel(pick.s, pick.h);
 }
 
 function onClick(e) {
@@ -164,6 +213,13 @@ function onClick(e) {
   if (!b || !root.contains(b)) return;
   const d = b.dataset;
   const find = (k) => searches.find((s) => s.key === k);
+  if (d.travel) {
+    const [k, id] = d.travel.split('|');
+    const s = find(k);
+    const h = status[k]?.hits.find((x) => x.id === id);
+    if (s && h) travel(s, h);
+    return;
+  }
   if (d.sel) { sel = sel === d.sel ? null : d.sel; render(); }
   else if (d.toggle) {
     const s = find(d.toggle);
