@@ -34,6 +34,9 @@ The README covers what the project is and how to use it.
   restarts the daemon). The installed web files are read on every request, but they're a copy:
   page changes need a deploy too.
 - Full test bed: `./scripts/testbed.sh` (deploy, SSH tunnel over the cable, opens Chrome on localhost:8765).
+- The controller only reaches the host while DeckPad's screen app is open and in front on the Deck (the daemon's
+  `bridge_when` setting, `app`). Without the screen app (Desktop Mode, the Chrome test bed) set it to always:
+  `curl -X POST 192.168.77.1:8765/api/set -d '{"bridge_when":"always"}'` (back: `"app"`).
 - Controller mode loop: DeckPad stays open on the Deck in Game Mode. A deploy restarts the daemon, which
   makes the screen page reload itself (it reloads when the daemon's `started` time changes). Changes to
   `shell/screen.qml` need the app closed and relaunched.

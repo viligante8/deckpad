@@ -179,12 +179,9 @@ function renderStatus() {
   ].join('');
 }
 
-// Off → while DeckPad is open → always → off.
-onTap($('#t-bridge'), () => {
-  if (!state.bridge) link.send({ t: 'set', bridge: true, bridge_when: 'app' });
-  else if (state.bridge_when === 'app') link.send({ t: 'set', bridge_when: 'always' });
-  else link.send({ t: 'set', bridge: false });
-});
+// On means while DeckPad is open and in front. (Always, for using the Deck without the screen app,
+// e.g. Desktop Mode or the Chrome test bed, is the daemon's bridge_when setting: {"t": "set", "bridge_when": "always"}.)
+onTap($('#t-bridge'), () => link.send({ t: 'set', bridge: !state.bridge }));
 onTap($('#t-source'), () => link.send({ t: 'set', source: state.source === 'steam' ? 'deck' : 'steam' }));
 onTap($('#t-imu'), () => link.send({ t: 'set', imu: !state.imu }));
 onTap($('#t-usb'), () => { if (!usbBusy) link.send({ t: 'usb', on: !usb?.gadget }); });

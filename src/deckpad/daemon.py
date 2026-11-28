@@ -251,6 +251,13 @@ class Daemon:
         else:
             raise ValueError(f"unknown command {kind!r}")
 
+    def set_command(self, cmd: dict) -> dict:
+        """POST /api/set: the same settings as the page's {"t": "set"} (bridge, bridge_when, source, imu)."""
+        if not isinstance(cmd, dict):
+            raise ValueError("expected a JSON object")
+        self._set(cmd)
+        return self._state()
+
     def _set(self, cmd: dict) -> None:
         if "bridge_when" in cmd:
             if cmd["bridge_when"] not in BRIDGE_WHEN:
@@ -511,7 +518,7 @@ class Daemon:
 
         self.keys.path = usb.keyboard_device()
         posts = {"/api/screen": self.push_screen, "/api/ble": self.ble_command,
-                 "/api/keys": self.keys_command, "/api/macros": self.macros_command}
+                 "/api/keys": self.keys_command, "/api/macros": self.macros_command, "/api/set": self.set_command}
         handler = make_handler(self.handle_client, self.info, posts)
         servers = [await asyncio.start_server(handler, self.opts.host, self.opts.port)]
         log.info("DeckPad %s on http://%s:%d", __version__, self.opts.host, self.opts.port)
