@@ -320,12 +320,14 @@ companion pushes from the Mac over the cable.
     (`check_button_actions`: one button, one thing; never the hold button); `lent_buttons()` gives the hold button first, your
     placements next, the pack's defaults where still free. Picking a taken button swaps the two and says so. Found on the way:
     the hold button was L4, so Travel (default L4) had no button; it's on L5 now.
-42. **Regex (2026-11-28, owner: poe.re's functionality from the Deck, saved, "I don't want tons of them")**: Tools → Regex runs
-    poe.re's own app in a frame (all its pages: map mods, items/flasks, vendor…) with a shelf above it (`regex.js`, hub store
-    `regex-<game>`): poe.re's Copy offers the regex, named after the page; at most 6 are kept, saving under a name you have
-    replaces it, a full shelf asks which to replace; a tap pastes one into the game's search (Ctrl+F, Ctrl+V). `deck-touch.js`
-    now sets field values through the native setter, so React's fields (poe.re) take the finger keyboard too. Verified
-    headless (data from data.poe.re through the hub, the hook, save and replace); not yet by finger on the Deck.
+42. **Regex (2026-11-28, owner: poe.re's functionality from the Deck, saved, "I don't want tons of them")**: poe.re's site in a
+    frame failed by finger (Game Mode's touch-as-mouse selected its text), so the owner asked for our own UI on its logic.
+    `packs/poe/regex-ui/` (AGPL-3.0 like poe.re): `engine.ts` imports only poe.re's own generators and data loaders (map mods:
+    `generateMapModRegex`, `loadMapMods`; flasks: `generateFlaskOutput`), `ui.js` is the Deck's screens (Maps: avoid / want /
+    numbers / map filters; Flasks: prefixes / suffixes / options; paged lists, steppers, the pack's keyboard for search), settings
+    in poe.re's own shapes (hub store `regex-settings-<game>`). The shelf (`regex.js`, MIT) keeps at most 6: saving under the
+    tool's name replaces it, a full shelf asks which to replace; a tap pastes into the game's search. PoE 2 (poe2.re) not yet.
+    Verified headless with live data (patch 3.30.0.4.3); not yet by finger on the Deck.
 
 ## Roadmap (next steps in order)
 
@@ -555,12 +557,11 @@ and touchpads to be used to control the actual companion screen". From a design 
 - Exilence CE (the wealth worker's pricing): bump the tag in `host/wealth/Cargo.toml` to a new release, `cd host/wealth && cargo
   build --release`, then restart the hub. `packs/poe/tests/wealth-ui.html` (`?view=items|tabs`, `?signin`) renders the Wealth tab
   with made-up snapshots.
-- poe.re (Tools → Regex; veiset/poe.re, **AGPL-3.0**, so never committed: `packs/*/poere/` is gitignored): `git pull --ff-only` in
-  `~/dev/poe-vendor-string`, `corepack pnpm install` there, then `node packs/poe/poere-engine/build.mjs` (and `GAME=poe2`). Its
-  app is built unchanged; the build's plugin only sets the router's basename and hooks its Copy button (in memory), and
-  `VITE_DATA_URL=/poere-data` (its own setting) reads its game data through the hub (`host/poeredata.go`: data.poe.re only
-  allows poe.re's origins in a browser and asks clients to name themselves; versioned files cached for good, current.json for
-  10 min). The hub answers poe.re's page addresses with its index.html (`appFallback`).
+- poe.re's regex logic (Tools → Regex; veiset/poe.re, **AGPL-3.0**): `git pull --ff-only` in `~/dev/poe-vendor-string`,
+  `corepack pnpm install` there, then `node packs/poe/regex-ui/build.mjs` (→ `packs/poe/regexui/engine.js`, gitignored: poe.re's
+  code isn't distributed). `packs/poe/regex-ui/` (engine.ts, ui.js) is AGPL-3.0 like poe.re (its LICENSE there); the rest of
+  DeckPad is MIT. Its game data comes through the hub (`VITE_DATA_URL=/poere-data`, poe.re's own setting; `host/poeredata.go`:
+  data.poe.re only allows poe.re's origins in a browser and asks clients to name themselves).
 - Exile-UI: `node packs/poe/exileui-sync.mjs` (zone layouts, map tracking, map-info, Betrayal, timeless jewels,
   search strings, the leveling guides and icons). It reads a few definitions from its AutoHotkey modules by
   pattern and stops with an error if Exile-UI changes them.
