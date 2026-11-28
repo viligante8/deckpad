@@ -292,6 +292,31 @@ companion pushes from the Mac over the cable.
 
 ## Roadmap (next steps in order)
 
+**Where things stand (2026-11-28, end of session).** The owner is testing and will bring feedback and bugs.
+Research behind the next steps: `docs/research/ux-layout-theme.md`, `docs/research/packaging-distribution.md`.
+
+Built this session and **not yet checked by hand on the Deck**:
+- Hold L5 to control the screen (`nav.js`): feel, the right trackpad's up/down direction (a guess), the highlight inside
+  APT and the leveling frame, B closing sheets.
+- Live searches: the feed connected on the Deck but no listing arrived in two minutes on a broad search; the status line
+  now shows sign-in, listings seen and fetch errors.
+- Workspaces by finger: editing, auto switching on zone changes, Pin, Back; whether Steam's menu over DeckPad counts as
+  "behind" for `bridge_when: app`.
+- The passive tree, Config, Search on trade and poelab in Tools (poelab verified on the Deck; the others headless).
+- R4/R5 on the Mac through the Deck's keyboard (the Mac's PoE client has no controller support at all: GGG never added
+  it to macOS; play through Moonlight).
+
+Known gaps: Character, Economy, Tools, Web and Wealth have no layouts for half or quarter panes yet; DeckPad's own screen
+page (Status, Inputs, Keys) still has the old look; a few boxed cards remain (Wealth total and goal); no Start/setup
+checklist yet.
+
+Next, in the owner's order: (1) the owner's feedback and bugs; (2) M1 of packaging: Windows single host, Deck installer,
+the WINNCM descriptor, for a fresh setup test on the Windows desktop; (3) the Linux host for the friend (Garuda, KDE,
+Wayland, native Steam, no Moonlight); (4) Bluetooth as featured as USB (BLE keyboard, PAN for the companion);
+(5) internet for the Deck over the cable, as a setting; (6) the Build Pricer website if GGG doesn't grant a public client
+(the owner emailed GGG on 2026-11-28).
+
+
 **Game packs (2026-11-26)**: `deckhost` (Go, `host/`) is a hub on the Mac and an agent on the gaming PC;
 packs (`packs/`) are web pages run on the Deck with a small SDK. Verified with a simulated PoE session
 (`deckhost hub --sim poe=<log>`): the Deck switches to the pack full screen, the session rebuilds from the
