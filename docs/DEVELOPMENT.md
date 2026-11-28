@@ -447,6 +447,28 @@ crafting hints.
 - **Pages inside a tab** (`webpanel.js`, `screen.qml`'s `panelView`, a second view on the same profile with Back/↻/⌂):
   Tools → Lab shows poelab.com right there. Verified on the Deck.
 
+**Workspaces, the new look, Settings, hold-to-control (2026-11-28)**, owner: "custom configurations of different views",
+a look that's not "AI-rehashed", "a settings screen", and thumbs on the sticks: "an override key that, when held, allows the dpad
+and touchpads to be used to control the actual companion screen". From a design study (layout, theme, settings) the owner approved.
+- `workspaces.js`: the rail is Leveling, Mapping, Trade, Build, Stash, Lookup (+ the gear for Settings). A workspace is a split
+  tree of views (`{view}` or `{split: col|row, ratio | strip, a, b}`), kept in `layouts-<game>`. Views are the `section.tab`s,
+  placed over their panes (never moved: a moved frame reloads) with `data-size` (full, wide, half, quarter, strip) for CSS.
+  Zone kinds (campaign, town, hideout, map) switch workspaces ("Use when"), never within `auto.hold` s of a touch, while pinned
+  or editing. Tap the current workspace: Edit (templates, divider ratios ⅓ ½ ⅗ ⅔, a view per pane, Use when), Pin, Reset.
+  `show(view)` = `workspaces.reveal(view)`: to the view's workspace with a Back button in the rail.
+- `theme.css` (linked by every pack page and frame): graphite and bone, `--sel` selected, `--target` guide/goal, `--live`,
+  `--caution`, `--alert`; Barlow (OFL, `fonts/`) and Phosphor icons (MIT, `icons/`, from `@phosphor-icons/core` 2.1.1).
+  The old variable names alias the tokens. APT's Tailwind grays (`engine/build.mjs`) and exile-leveling's variables point at it.
+- `settings.js` + `prefs.js` (`prefs-<game>`): workspaces, account and builds, live-search buzz, the clock, the hold button.
+- Hold-to-control: the daemon's `nav_button` (L5; L4 or off) held while the screen app is in front sends the host one neutral
+  report and nothing more; `screen.js` turns controller frames into `{deckpad: 'nav'}` messages; `nav.js` moves a highlight
+  (d-pad, also inside the same-origin frames), A taps, B closes or goes back, L1/R1 change workspace, the right trackpad points
+  (RPAD click taps), the left stick scrolls. Verified headless with simulated messages; **not yet by hand on the Deck**.
+- Controller to the host only while DeckPad is open and in front (`bridge_when: app`; `always` for development, `POST /api/set`).
+- Gotcha: each page load re-imported the character when the last import was over 5 minutes old; test reloads went past
+  pathofexile.com's 90 requests per 30 minutes (429, Retry-After 330). Reloads now reuse the worker's character for 30 minutes
+  and a 429 pauses automatic requests for its Retry-After.
+
 **Rebuilding the bundles** after `git pull --ff-only` in the checkouts (Node through nvm):
 - Awakened PoE Trade: `cd packs/poe/engine && npm install && npm run build` regenerates `packs/poe/apt/` (code, CSS,
   data with the index files APT's build makes). `packs/poe/tests/apt-smoke.html` and `apt-ui.html` (served by the
