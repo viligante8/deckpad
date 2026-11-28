@@ -92,6 +92,7 @@ type Hub struct {
 	pressed    map[int64]chan Msg      // press and files answers the HTTP handlers wait for
 	pobs       map[string]*PoB         // the pob service, per game
 	ggg        *GGG                    // the ggg service: Path of Exile's API with your sign-in (ggg.go)
+	poeLim     *gggLimiter             // the gate's limiter: every request to *.pathofexile.com (poegate.go)
 	wealth     map[string]*wealthState // the wealth service, per pack (wealth.go)
 	wealthProc *wealthWorker
 	ninjaCache *ninjaCache // poe.ninja, cached (ninjacache.go)
@@ -530,6 +531,8 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("GET /packs/{id}/{path...}", h.packFile)
 	mux.HandleFunc("GET /sites", h.sites)
 	mux.HandleFunc("GET /ninja/{path...}", h.ninjaRoute)
+	mux.HandleFunc("GET /internal/poe", h.poeInternal)
+	mux.HandleFunc("POST /internal/poe", h.poeInternal)
 	mux.HandleFunc("POST /deck/clipboard", h.deckClipboard)
 	mux.HandleFunc("GET /ggg/signin", h.gggSignin)
 	mux.HandleFunc("GET /ggg/callback", h.gggCallback)
@@ -819,6 +822,16 @@ func (h *Hub) fetch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out.Header.Set("User-Agent", fmt.Sprintf("DeckPad/%s (pack %s)", Version, p.ID))
+	if isPoEHost(u.Hostname()) { // Path of Exile's sites: through the gate (poegate.go)
+		background := false // the pack says a request is one nobody tapped for
+		for k, v := range req.Headers {
+			if strings.EqualFold(k, "X-DeckPad-Background") && v == "1" {
+				background = true
+			}
+		}
+		h.fetchPoE(w, out, background)
+		return
+	}
 	client := *fetchClient
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 		if len(via) > 5 || !p.allowedHost(next.URL.Hostname()) {
@@ -829,6 +842,33 @@ func (h *Hub) fetch(w http.ResponseWriter, r *http.Request) {
 	resp, err := client.Do(out)
 	if err != nil {
 		writeJSON(w, 502, map[string]string{"error": err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	for k, vs := range resp.Header {
+		lk := strings.ToLower(k)
+		if lk == "content-type" || lk == "retry-after" || strings.HasPrefix(lk, "x-rate-limit") {
+			for _, v := range vs {
+				w.Header().Add(k, v)
+			}
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(resp.StatusCode)
+	io.Copy(w, io.LimitReader(resp.Body, maxFetchBody))
+}
+
+// fetchPoE: a pack's request to Path of Exile's sites, through the gate; the answer as fetch gives it.
+func (h *Hub) fetchPoE(w http.ResponseWriter, out *http.Request, background bool) {
+	maxWait := 15 * time.Second
+	if background {
+		maxWait = 0
+	}
+	resp, err := h.poeDo(out.Context(), out, background, maxWait)
+	if err != nil {
+		if !writeRateWait(w, err) {
+			writeJSON(w, 502, map[string]string{"error": err.Error()})
+		}
 		return
 	}
 	defer resp.Body.Close()

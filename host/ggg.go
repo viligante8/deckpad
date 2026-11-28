@@ -354,6 +354,7 @@ func (h *Hub) gggService() *GGG {
 	if h.ggg == nil {
 		home, _ := os.UserHomeDir()
 		h.ggg = newGGG(filepath.Join(home, ".deckpad"))
+		h.ggg.limits = h.poeLimitsLocked() // one limiter for everything on pathofexile.com (poegate.go)
 	}
 	return h.ggg
 }

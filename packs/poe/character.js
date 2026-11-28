@@ -184,7 +184,7 @@ export async function freshen(what = 'items') {
     busy.me = what === 'all' ? `Updating ${src.character ?? 'your character'}…` : 'Updating your gear…';
     render();
     try {
-      setSheet('me', await pob.call('refresh', { what }, game, 'me'));
+      setSheet('me', await pob.call('refresh', { what, background: true }, game, 'me')); // nobody tapped: half the hub's allowance
       if (what === 'all') fullAt = Date.now();
       return true;
     } catch (e) {
@@ -215,17 +215,18 @@ function rateLimited(msg) {
   return `pathofexile.com is limiting requests: trying again after ${new Date(blockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-async function currentCharacter() {
+async function currentCharacter(background = true) {
   if (logCharacter) return logCharacter;
-  const list = await characters();
+  const list = await characters(background);
   const latest = [...list].sort((a, b) => (b.lastLoginTime ?? 0) - (a.lastLoginTime ?? 0))[0];
   return latest?.name ?? null;
 }
 
-async function characters() {
+async function characters(background = false) {
   if (chars) return chars;
   if (!src.account) throw new Error('Set your account first (Builds…)');
-  const r = await deck.fetch(`https://www.pathofexile.com/character-window/get-characters?accountName=${encodeURIComponent(src.account)}&realm=${game === 'poe2' ? 'poe2' : 'pc'}`);
+  const r = await deck.fetch(`https://www.pathofexile.com/character-window/get-characters?accountName=${encodeURIComponent(src.account)}&realm=${game === 'poe2' ? 'poe2' : 'pc'}`,
+    background ? { headers: { 'X-DeckPad-Background': '1' } } : undefined);
   const data = await r.json().catch(() => null);
   if (r.status === 429) throw new Error(`429: rate limited for ${r.headers.get('Retry-After') ?? 360} s`);
   if (!r.ok || !Array.isArray(data)) throw new Error(`Couldn't list ${src.account}'s characters: is the profile's Characters tab public?`);
@@ -268,11 +269,11 @@ async function loadMe(manual) {
       setSheet('me', await pob.call('load', { ...(await build.source({ file: f })), name: build.shortTitle({ title: f.path }) }, game, 'me'));
       meStamp = await fileStamp(f);
     } else {
-      if (manual || !src.character || src.character !== logCharacter) src.character = (await currentCharacter()) ?? src.character;
+      if (manual || !src.character || src.character !== logCharacter) src.character = (await currentCharacter(!manual)) ?? src.character;
       if (!src.character) throw new Error('No character found on the account');
       busy.me = `Importing ${src.character}…`;
       render();
-      const req = { account: src.account, character: src.character, realm: 'pc' };
+      const req = { account: src.account, character: src.character, realm: 'pc', background: !manual };
       const kind = wantKind();
       if (kind === 'both') {
         req.base = await build.source();
@@ -410,10 +411,10 @@ function render() {
   const sets = sheet?.sets;
   const on = (l) => l?.find((x) => x.active);
   const many = (l) => (l?.length ?? 0) > 1;
-  const setLabel = !sets ? '' : on(sets.loadouts) ? `Loadout: ${pob.plain(on(sets.loadouts).title)}`
+  const setLabel = !sets ? '' : many(sets.loadouts) && on(sets.loadouts) ? `Loadout: ${pob.plain(on(sets.loadouts).title)}`
     : [many(sets.specs) && on(sets.specs) && `Tree: ${pob.plain(on(sets.specs).title)}`, many(sets.skillSets) && on(sets.skillSets) && `Skills: ${pob.plain(on(sets.skillSets).title)}`,
       many(sets.itemSets) && on(sets.itemSets) && `Items: ${pob.plain(on(sets.itemSets).title)}`].filter(Boolean).join(' · ');
-  const setChip = setLabel || sets?.loadouts?.length ? `<button class="ch-set" data-v="sets">${esc(setLabel || 'Loadouts')} ▾</button>` : '';
+  const setChip = setLabel || many(sets?.loadouts) ? `<button class="ch-set" data-v="sets">${esc(setLabel || 'Loadouts')} ▾</button>` : '';
   $('#ch-sub', root).innerHTML = setChip + (working ? `<span class="busy">${esc(working)}</span>`
     : error ? `<span class="err">${esc(error)}</span>` : esc(parts.join(' · ')));
   $('#ch-what', root).textContent = src.mode === 'guide' ? 'The build you follow (Builds… to change it)'

@@ -122,6 +122,11 @@ func (l *gggLimiter) gate(policy string) *sync.Mutex {
 
 // waitFor: how long until one more request breaks no rule. Caller holds l.mu.
 func (l *gggLimiter) waitFor(policy string, now time.Time) time.Duration {
+	return l.waitShare(policy, now, 1)
+}
+
+// waitShare: the same, using only share (0..1] of each rule's allowance (background requests).
+func (l *gggLimiter) waitShare(policy string, now time.Time, share float64) time.Duration {
 	wait := l.blocked[policy].Sub(now)
 	horizon := 60
 	for _, r := range l.rules[policy] {
@@ -143,8 +148,12 @@ func (l *gggLimiter) waitFor(policy string, now time.Time) time.Duration {
 				in = append(in, t)
 			}
 		}
-		if r.Max > 0 && len(in) >= r.Max {
-			oldest := in[len(in)-r.Max] // the hit that has to leave the window for one more to fit
+		limit := r.Max
+		if share < 1 {
+			limit = max(1, int(float64(r.Max)*share))
+		}
+		if r.Max > 0 && len(in) >= limit {
+			oldest := in[len(in)-limit] // the hit that has to leave the window for one more to fit
 			wait = max(wait, oldest.Add(window).Sub(now))
 		}
 	}
@@ -154,12 +163,17 @@ func (l *gggLimiter) waitFor(policy string, now time.Time) time.Duration {
 // acquire waits until policy allows one more request and takes the slot. A wait longer than maxWait
 // fails with errRateWait instead; onWait hears about waits over a second.
 func (l *gggLimiter) acquire(ctx context.Context, policy string, maxWait time.Duration, onWait func(time.Duration)) error {
+	return l.acquireShare(ctx, policy, 1, maxWait, onWait)
+}
+
+// acquireShare: acquire within share of each rule (poegate.go's background requests).
+func (l *gggLimiter) acquireShare(ctx context.Context, policy string, share float64, maxWait time.Duration, onWait func(time.Duration)) error {
 	g := l.gate(policy)
 	g.Lock()
 	defer g.Unlock()
 	for {
 		l.mu.Lock()
-		wait := l.waitFor(policy, l.now())
+		wait := l.waitShare(policy, l.now(), share)
 		l.mu.Unlock()
 		if wait <= 0 {
 			break

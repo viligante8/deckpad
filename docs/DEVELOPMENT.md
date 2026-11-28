@@ -306,6 +306,14 @@ companion pushes from the Mac over the cable.
     hid the workspace menu. `app.js` moves them aside while a sheet is open (`SHEETS`, a MutationObserver) or a layout is edited.
 39. **Hold-to-control after a tap**: views redraw on most taps, so `nav.js` keeps the highlight by what the control is (tag,
     data attributes, text) and where it was; moves prefer controls in line (same row or column) before diagonal ones.
+40. **Every program request to *.pathofexile.com goes through the gate** (`host/poegate.go`, 2026-11-28): the PoB workers' curl
+    (`DECKPAD_POE_GATE`, a loopback URL with a per-run token; without it the worker refuses pathofexile.com), the packs'
+    `deck.fetch`, the GGG API (one shared limiter, `~/.deckpad/poe-ratelimit.json`). Lockouts are kept on disk and answered by
+    the gate itself (429, `X-DeckPad-Gate: 1`), so restarts and reloads send nothing; background requests (`background: true`,
+    the `X-DeckPad-Background` fetch header) get half of each window. A restarted worker gets its build back as PoB XML (the
+    `xml` command), never by importing again. What caused it: the worker replayed its last import on every start, and each page
+    reload re-imported, the 429 included; restarts and test reloads during a lockout took it from 5 to 56 minutes. The browser
+    views can't be gated (tunnels); the trade agent paces itself from GGG's headers.
 
 ## Roadmap (next steps in order)
 

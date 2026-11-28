@@ -142,9 +142,23 @@ end
 
 local function shellQuote(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 
+-- Path of Exile's own site goes through deckhost's gate (poegate.go), which paces every request to it
+-- by GGG's limits and refuses during a lockout; without the gate, nothing goes there at all.
+local GATE = os.getenv("DECKPAD_POE_GATE")
+local background = false -- the request being answered is a refresh nobody tapped for (req.background)
+local function isPoE(url)
+	local host = (url:match("^https?://([^/:?#]+)") or ""):lower()
+	return host == "pathofexile.com" or host:sub(-#".pathofexile.com") == ".pathofexile.com"
+end
+local function urlEncode(s) return (s:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end)) end
+
 local function download(url, params)
 	params = params or {}
 	if not allowed(url) then return nil, "host not allowed: " .. url end
+	if isPoE(url) then
+		if not GATE or GATE == "" then return nil, "pathofexile.com only through deckhost's gate (DECKPAD_POE_GATE)" end
+		url = GATE .. "&url=" .. urlEncode(url) .. (background and "&background=1" or "")
+	end
 	local bodyFile, headFile = os.tmpname(), os.tmpname()
 	local cmd = { "curl", "-sS", "-L", "--compressed", "--max-time", "30",
 		"-A", shellQuote("Path of Building/" .. tostring(launch.versionNumber)),
@@ -735,6 +749,14 @@ function handlers.compare(req)
 end
 
 -- A tree spec's allocated nodes, for following a leveling build.
+-- The build as a PoB file, so deckhost can give a restarted worker its build back without asking
+-- pathofexile.com again (an import is three requests to it).
+function handlers.xml()
+	local b = build()
+	if not b then fail("no build") end
+	return { xml = b:SaveDB("deckpad"), name = b.buildName }
+end
+
 function handlers.ping() return { version = launch.versionNumber, build = build() and build().buildName } end
 
 out:write(REPLY, json.encode({ ready = true, version = launch.versionNumber }), "\n")
@@ -750,6 +772,7 @@ for line in io.stdin:lines() do
 			reply = { id = req.id, error = "unknown command " .. tostring(req.cmd) }
 		else
 			local t0 = now()
+			background = req.background == true
 			local okh, res = xpcall(h, function(e)
 				if type(e) == "table" and e.user then return { msg = e.user } end
 				return { msg = tostring(e), trace = debug.traceback() }

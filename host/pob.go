@@ -127,7 +127,8 @@ func (p *PoB) start() (*pobWorkerProc, error) {
 	}
 	cmd := exec.Command(lj, script)
 	cmd.Dir = src
-	cmd.Env = append(os.Environ(), "DECKPAD_POB_USER="+filepath.Join(p.dataDir, "user")+"/")
+	cmd.Env = append(os.Environ(), "DECKPAD_POB_USER="+filepath.Join(p.dataDir, "user")+"/",
+		"DECKPAD_POE_GATE="+gateURL()) // pathofexile.com only through the gate (poegate.go)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -186,10 +187,11 @@ func (p *PoB) call(ctx context.Context, req map[string]any, timeout time.Duratio
 			return nil, err
 		}
 		p.proc = w
-		// A new worker has no build: give it the last one back first.
+		// A new worker has no build: give it the last one back first, as a PoB file. Never by importing
+		// again: that's requests to pathofexile.com nobody asked for, and restarts are many.
 		if p.last != nil && req["cmd"] != "import" && req["cmd"] != "load" {
 			var last map[string]any
-			if json.Unmarshal(p.last, &last) == nil {
+			if json.Unmarshal(p.last, &last) == nil && last["cmd"] == "load" {
 				if _, err := p.send(ctx, last, 2*time.Minute); err != nil {
 					log.Printf("pob %s: reloading the last build: %v", p.name, err)
 				}
@@ -250,7 +252,20 @@ func (p *PoB) do(ctx context.Context, cmd string, fields map[string]any) (json.R
 	}
 	req["cmd"] = cmd
 	res, err := p.call(ctx, req, 2*time.Minute)
-	if err == nil && (cmd == "import" || cmd == "load") {
+	if err == nil && (cmd == "import" || cmd == "refresh") {
+		// Kept as the PoB file it made, not as the import (see call).
+		if x, xerr := p.call(ctx, map[string]any{"cmd": "xml"}, 30*time.Second); xerr == nil {
+			var got struct {
+				XML  string `json:"xml"`
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(x, &got) == nil && got.XML != "" {
+				req = map[string]any{"cmd": "load", "xml": got.XML, "name": got.Name}
+				cmd = "load"
+			}
+		}
+	}
+	if err == nil && cmd == "load" {
 		delete(req, "id")
 		p.last, _ = json.Marshal(req)
 		p.lastAt = time.Now()

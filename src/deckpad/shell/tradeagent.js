@@ -15,7 +15,8 @@
 //
 // The same limits as poe-trade-mcp's live search (~/dev/poe-trade-mcp/src/live.ts): at most 5 feeds,
 // newest listings fetched first, 10 per request, reconnects with backoff. Fetches are spaced out and a
-// 429's Retry-After is honoured, since they count against your account's trade limits.
+// 429's Retry-After is honoured, and GGG's rate-limit headers slow it before a limit: they count against
+// your account's trade limits. (The browser's own traffic can't go through deckhost's gate, poegate.go.)
 (() => {
   if (window.dpTrade) return;
   const MAX_FEEDS = 5;
@@ -28,6 +29,22 @@
   let waitUntil = 0;
 
   const emit = (e) => { out.push(e); if (out.length > 200) out.splice(0, out.length - 200); };
+  // GGG's own count, from each answer: a window one request from full waits until it has emptied, so a
+  // limit is never reached (its X-Rate-Limit-<Ip|Account> rules "max:period:restrict" and -State counts).
+  function paceFrom(h) {
+    let wait = 0;
+    for (const fam of (h.get('X-Rate-Limit-Rules') || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+      const rules = (h.get(`X-Rate-Limit-${fam}`) || '').split(',');
+      const state = (h.get(`X-Rate-Limit-${fam}-State`) || '').split(',');
+      rules.forEach((r, i) => {
+        const [max, period] = r.split(':').map(Number);
+        const [count, , restricted] = (state[i] || '').split(':').map(Number);
+        if (restricted > 0) wait = Math.max(wait, restricted);
+        else if (max && count >= max - 1) wait = Math.max(wait, period);
+      });
+    }
+    return wait * 1000;
+  }
   const SAFE = /^[A-Za-z0-9 _'().-]{1,64}$/;
   const SCOPE = /^[A-Za-z0-9%._~'()-]{1,80}(\/[A-Za-z0-9%._~'()-]{1,80})?$/;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -80,7 +97,7 @@
             i -= 10;
             continue;
           }
-          waitUntil = Date.now() + FETCH_GAP;
+          waitUntil = Date.now() + Math.max(FETCH_GAP, paceFrom(r.headers));
           if (!r.ok) { emit({ type: 'info', key: f.key, error: `fetching listings: ${r.status}` }); continue; }
           const d = await r.json().catch(() => null);
           const items = (d?.result ?? []).filter(Boolean).map(summary);
@@ -124,6 +141,8 @@
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c.query),
       });
       const d = await r.json().catch(() => null);
+      if (r.status === 429) { waitUntil = Date.now() + (Number(r.headers.get('Retry-After')) || 60) * 1000; throw new Error(`trade limit: try again in ${r.headers.get('Retry-After') || 60} s`); }
+      waitUntil = Math.max(waitUntil, Date.now() + paceFrom(r.headers));
       if (!r.ok || !d?.id) throw new Error(d?.error?.message ?? `the trade site said ${r.status}`);
       search = d.id;
     }
