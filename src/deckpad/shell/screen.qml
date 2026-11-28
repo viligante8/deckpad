@@ -65,12 +65,21 @@ Window {
             if (win.dockable) web.runJavaScript("window.deckpadBrowserOpened && window.deckpadBrowserOpened()")
             else browserPane.full = true
         }
-        // The screen page (and only it, from its own script) says where a pack docks the browser.
+        // The screen page (and only it, from its own script) says where a pack docks the browser, where
+        // a page sits inside one of its tabs (a panel), and what the trade agent should do.
         onJavaScriptConsoleMessage: (level, message, line, source) => {
-            if (!message.startsWith("deckpad:browser ") || !source.startsWith(win.origin + "/")) return
+            if (!source.startsWith(win.origin + "/")) return
+            if (message.startsWith("deckpad:trade ")) { win.tradeCommand(message.slice(14)); return }
+            if (!message.startsWith("deckpad:browser ")) return
             let m = {}
             try { m = JSON.parse(message.slice(16)) } catch (e) { return }
-            if (m.reset) { win.dockable = false; win.dock = null; browserPane.full = false; browser.url = "about:blank"; return }
+            if (m.reset) { win.dockable = false; win.dock = null; win.panel = null; browserPane.full = false; browser.url = "about:blank"; panelView.url = "about:blank"; win.tradeCommand('{"op":"stopAll"}'); return }
+            if (m.panel) {
+                win.panel = m.show ? { x: m.x, y: m.y, w: m.w, h: m.h } : null
+                // Only a new address loads: where you went inside the panel stays while it's hidden.
+                if (m.show && /^https:\/\//.test(m.url || "") && m.url !== win.panelUrl) { win.panelUrl = m.url; panelView.url = m.url }
+                return
+            }
             win.dockable = true
             win.dock = m.show ? { x: m.x, y: m.y, w: m.w, h: m.h } : null
             if (win.dock && browserPane.full) browserPane.full = false
@@ -81,6 +90,101 @@ Window {
     readonly property string origin: target.replace(/^(https?:\/\/[^\/]+).*$/, "$1")
     property bool dockable: false  // the page on screen docks the browser (it said where, at least once)
     property var dock: null        // where, while its Web tab shows: {x, y, w, h}
+    property var panel: null       // a page inside one of the pack's tabs (poelab in Tools → Lab): {x, y, w, h}
+    property string panelUrl: ""   // the address the pack asked the panel for
+
+    // Pages inside a pack's tab: a second view on the same profile, with a slim bar, over the area the
+    // pack gives it. It keeps its page while its tab is hidden, like the Web tab's.
+    Rectangle {
+        id: panelPane
+        x: win.panel ? win.panel.x : 0
+        y: win.panel ? win.panel.y : 0
+        width: win.panel ? win.panel.w : 0
+        height: win.panel ? win.panel.h : 0
+        visible: win.panel !== null
+        radius: 14
+        clip: true
+        color: "#101114"
+        Rectangle {
+            id: panelBar
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            height: 56
+            color: "#1b1c20"
+            Row {
+                id: panelButtons
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 8 }
+                spacing: 8
+                BarButton { label: "‹  Back"; height: 44; active: panelView.canGoBack; onTapped: panelView.goBack() }
+                BarButton { label: "↻"; height: 44; onTapped: panelView.reload() }
+                BarButton { label: "⌂"; height: 44; onTapped: panelView.url = win.panelUrl }
+            }
+            Text {
+                anchors { verticalCenter: parent.verticalCenter; left: panelButtons.right; right: parent.right; leftMargin: 14; rightMargin: 14 }
+                text: panelView.loading ? "Loading…  " + panelView.url : panelView.title
+                color: "#c9c9c9"; font.pixelSize: 18; elide: Text.ElideRight
+            }
+        }
+        WebEngineView {
+            id: panelView
+            anchors { left: parent.left; right: parent.right; top: panelBar.bottom; bottom: parent.bottom }
+            profile: deckProfile
+            backgroundColor: "#ffffff"
+            settings.focusOnNavigationEnabled: false
+            onContextMenuRequested: (request) => { request.accepted = true }
+            onNewWindowRequested: (request) => request.openIn(panelView)
+            Component.onCompleted: win.touchScripts(panelView)
+        }
+    }
+
+    // The trade agent (tradeagent.js): live searches run inside a hidden page of the trade site, on the
+    // browser view's profile, so they're signed in as you are there. The screen page sends commands
+    // (deckpad:trade lines), and its events go back to the page every second or so.
+    property bool tradeLoaded: false
+    property var tradeQueue: []
+    property bool tradeActive: false
+    function tradeCommand(json) {
+        let c = null
+        try { c = JSON.parse(json) } catch (e) { return }
+        if (!c || typeof c !== "object") return
+        if (c.op === "live") tradeActive = true
+        if (!tradeLoaded) {
+            if (c.op !== "live") return
+            tradeQueue.push(json)
+            if (tradeView.url.toString() === "" || tradeView.url.toString() === "about:blank")
+                tradeView.url = "https://www.pathofexile.com/" + (c.api === "trade2" ? "trade2" : "trade")
+            return
+        }
+        tradeView.runJavaScript("window.dpTrade && window.dpTrade.cmd(" + json + ")")
+    }
+    WebEngineView {
+        id: tradeView
+        x: win.width; y: 0; width: 640; height: 400   // off screen: it only runs the agent
+        profile: deckProfile
+        settings.focusOnNavigationEnabled: false
+        // The agent is in the page from DocumentReady on (main world: the site's own origin and cookies).
+        Component.onCompleted: {
+            const a = WebEngine.script()
+            a.name = "deckpad-trade-agent"
+            a.injectionPoint = WebEngineScript.DocumentReady
+            a.worldId = WebEngineScript.MainWorld
+            a.sourceUrl = Qt.resolvedUrl("tradeagent.js")
+            tradeView.userScripts.insert(a)
+        }
+        onLoadingChanged: (info) => {
+            if (info.status !== WebEngineLoadingInfo.LoadSucceededStatus) return
+            win.tradeLoaded = true
+            const q = win.tradeQueue
+            win.tradeQueue = []
+            for (const j of q) tradeView.runJavaScript("window.dpTrade && window.dpTrade.cmd(" + j + ")")
+        }
+        onRenderProcessTerminated: { win.tradeLoaded = false; tradeView.reload() }
+    }
+    Timer {
+        interval: 800; repeat: true; running: win.tradeActive && win.tradeLoaded
+        onTriggered: tradeView.runJavaScript("window.dpTrade ? window.dpTrade.drain() : null", (r) => {
+            if (r) web.runJavaScript("window.deckpadTrade && window.deckpadTrade(" + r + ")")
+        })
+    }
 
     // The browser view: pages a game pack opens and the Sites page's bookmarks, online through the
     // Mac (deckhost's proxy over the cable, see `deckpad screen`). Touches arrive as mouse events in
@@ -140,23 +244,26 @@ Window {
                 request.reject()
                 Qt.callLater(() => { browser.url = win.hub + "/ggg/callback?" + params })
             }
-            Component.onCompleted: {
-                const s = WebEngine.script()
-                s.name = "deckpad-drag-scroll"
-                s.injectionPoint = WebEngineScript.DocumentReady
-                s.worldId = WebEngineScript.MainWorld
-                s.runsOnSubFrames = true
-                s.sourceCode = dragScroll
-                browser.userScripts.insert(s)
-                // A finger keyboard for the page's text fields (sign-in forms, search boxes).
-                const k = WebEngine.script()
-                k.name = "deckpad-touch-keys"
-                k.injectionPoint = WebEngineScript.DocumentReady
-                k.worldId = WebEngineScript.MainWorld
-                k.sourceUrl = Qt.resolvedUrl("touchkeys.js")
-                browser.userScripts.insert(k)
-            }
+            Component.onCompleted: win.touchScripts(browser)
         }
+    }
+
+    // Finger drags scroll, and a finger keyboard comes up for the page's text fields (sign-in forms,
+    // search boxes): for the browser view and the panels.
+    function touchScripts(view) {
+        const s = WebEngine.script()
+        s.name = "deckpad-drag-scroll"
+        s.injectionPoint = WebEngineScript.DocumentReady
+        s.worldId = WebEngineScript.MainWorld
+        s.runsOnSubFrames = true
+        s.sourceCode = dragScroll
+        view.userScripts.insert(s)
+        const k = WebEngine.script()
+        k.name = "deckpad-touch-keys"
+        k.injectionPoint = WebEngineScript.DocumentReady
+        k.worldId = WebEngineScript.MainWorld
+        k.sourceUrl = Qt.resolvedUrl("touchkeys.js")
+        view.userScripts.insert(k)
     }
 
     // Paste: the text on the Mac's clipboard (deckhost's /deck/clipboard) into the page's focused field,

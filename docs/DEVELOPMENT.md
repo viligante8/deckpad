@@ -279,6 +279,13 @@ companion pushes from the Mac over the cable.
 31. **curl gets 403 from pathofexile.com and poe.ninja pages** (Cloudflare's browser check), including GGG's OAuth authorize
     page. That's not a block on DeckPad: the Deck's browser view passes the check, and the API hosts (api.pathofexile.com,
     poe.ninja's `/poe1/api/…`) answer programs.
+33. **Awakened PoE Trade only reads mod sections with advanced descriptions** (`{ Prefix Modifier … }` headers, what the
+    game's Ctrl+Alt+C copies): plain mod lines are skipped, so a hand-made item shows no filters. The PoB worker's `text` for
+    an item writes those headers (prefix or suffix from PoB's mod data, the commoner kind for lines on both).
+34. **Trade search ids are long now** (`H4sI…`, URL-safe base64 with `_` and `-`, ~110 characters), not the old 10-character
+    ids: validate them as such.
+35. **Headless snapshots stall a fetch started from nested timers**: a tap chain of `setTimeout`s inside `tools/snapshot.swift`'s
+    expression left the page's request pending forever, while the hub answered in 0.3 s. Run the taps from one timer.
 
 ## Roadmap (next steps in order)
 
@@ -408,6 +415,34 @@ gain), "all sites seem blocked" in the browser view, and "the wiki needs autocom
   search suggests poewiki's own titles as you type ("storm b" → Storm Burst) and, before typing, your zone, item, skill and
   recent searches; search-string groups suggest existing ones; APT's text fields (settings, map search) open it too, typing live.
   Not yet by finger on the Deck.
+
+**Your character and the guide together, the tree, PoB's config, trade (2026-11-27)**, owner: "do we share 'me' across all the
+tabs", "the poelab tab… nested in the main window", "live searches on the deck and better trade search… search for gear from the
+guide to buy (maxroll)", "passive tree for the guide im following is a must… more pob features". Not wanted: a death recap,
+crafting hints.
+- The hub runs **two PoB workers per game** (`?slot=me|guide`, `~/.deckpad/data/pob/poe1` and `poe1-guide`): "me" holds your
+  character (Me, or Me in guide), "guide" the guide. The Character tab switches between them instantly, copied items always
+  compare against you (before, they compared against whatever the tab showed), and both feed the tree.
+- **Passive tree** (`leveling-engine/deck/DeckTree.tsx`, exile-leveling's tree data, SVG and delta; d3-zoom for touch): the
+  guide's tree against yours, green to take, blue both, red to respec; the next points numbered from where you are (nearest
+  notable or keystone by BFS through the guide's nodes, from your nodes and the class start's neighbours, which `build.mjs` adds
+  as `deckStarts`); tap a node for its stats. Character → Tree (`tree.html`) full size, with the guide's trees (auto: the first
+  with at least your points); the Leveling tab's Tree pane compact, with "Full tree". PoE 1 only (no PoE 2 tree data there).
+  The worker gives each tree set as an official tree link (`tree.specs[].url`).
+- **Config** (Character → Config): PoB's Configuration tab, the options PoB shows for the build (its own `shown` rules), by
+  section; toggles, choice lists, numbers. Changes are kept per build and character (`overrides` in `pob-source-<game>`) and
+  put back after every load or hub restart.
+- **Search on trade** (Character → Gear): the item as the game copies it (`items[].text` from the worker) into APT's price
+  check, so its mods become APT's filters (maxroll's "Search on Trade"), with PoB's verdict for you. Showing the guide, slots
+  where you wear a different unique are marked. Verified headless against the live trade site (uniques and rares).
+- **Live searches** (Live tab, `live.js`): "⚡ Live search" in the Item tab follows the search APT just ran. The screen app runs
+  them in a hidden page of the trade site (`shell/tradeagent.js` in `screen.qml`'s `tradeView`, the browser view's profile), so
+  they use the Web tab's sign-in and no cookie leaves the browser; at most 5, as poe-trade-mcp's `live.ts`. New listings: a
+  toast, a rumble of the Deck, a badge; tap to open the search in the Web tab. On the Deck the feed connected ("live") but no
+  listing arrived in two minutes on a broad search; the status line now shows sign-in, listings seen and fetch errors. **Not
+  yet verified end to end.**
+- **Pages inside a tab** (`webpanel.js`, `screen.qml`'s `panelView`, a second view on the same profile with Back/↻/⌂):
+  Tools → Lab shows poelab.com right there. Verified on the Deck.
 
 **Rebuilding the bundles** after `git pull --ff-only` in the checkouts (Node through nvm):
 - Awakened PoE Trade: `cd packs/poe/engine && npm install && npm run build` regenerates `packs/poe/apt/` (code, CSS,

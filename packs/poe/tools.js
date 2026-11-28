@@ -7,12 +7,13 @@
 //   Betrayal  each syndicate member's reward per division (Exile-UI's sheet; normal leagues, not Ruthless)
 //   Jewels    copy a timeless jewel: what it turns each notable into, socket by socket (Exile-UI's seed explorer)
 //   Search    search strings (Exile-UI's, and yours): tap one and the PC pastes it into the game's search
-//   Lab       today's layout on poelab.com, in the Deck's browser view (poelab is behind a browser check)
+//   Lab       poelab.com right in the tab (the browser panel: poelab is behind a browser check, so no data API)
 //   Sites     the Deck's browser view on the hub's Sites page: the packs' bookmarks (pack.json)
 
 import { deck } from '/sdk/deckpad.js';
 import { keyboard } from './keyboard.js';
 import { EUI, PACK } from './shared.js';
+import * as webpanel from './webpanel.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -45,11 +46,17 @@ export function open(v = view) {
   render();
 }
 
+// The Tools tab went out of sight: the lab's panel goes too (it keeps its page for next time).
+export function close() {
+  webpanel.hide();
+}
+
 function render() {
   if (!root) return;
   for (const b of root.querySelectorAll('#tl-nav button')) b.setAttribute('aria-selected', String(b.dataset.v === view));
   const body = $('#tl-body', root);
   body.dataset.view = view;
+  if (view !== 'lab') webpanel.hide();
   ({ wiki: renderWiki, betrayal: renderBetrayal, jewels: renderJewels, search: renderSearch, lab: renderLab })[view](body);
 }
 
@@ -252,10 +259,10 @@ async function saveSearches() {
 
 // ---- lab -------------------------------------------------------------------------------------------------
 
+// poelab.com in the tab itself: the browser panel over this area, through the Mac like the Web tab.
 function renderLab(body) {
-  body.innerHTML = `<div class="item-empty"><b>Today's labyrinth</b>
-    <span>poelab.com draws each day's layout. It sits behind a browser check, so it opens in the Deck's browser view, through the Mac.</span>
-    <button class="ch-btn wide primary" data-act="poelab">Open poelab.com</button></div>`;
+  if (!$('.tl-panel', body)) body.innerHTML = '<div class="tl-panel"><span>Loading poelab.com…</span></div>';
+  webpanel.show($('.tl-panel', body), 'https://www.poelab.com/');
 }
 
 // ---- taps -------------------------------------------------------------------------------------------------

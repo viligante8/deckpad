@@ -6,6 +6,7 @@ import * as maps from './maps.js';
 import * as mapinfo from './mapinfo.js';
 import * as tools from './tools.js';
 import * as wealth from './wealth.js';
+import * as live from './live.js';
 import { EUI, PACK } from './shared.js';
 import { keyboard } from './keyboard.js';
 
@@ -47,8 +48,9 @@ function show(tab) {
   dockBrowser(tab === 'web');
   if (tab === 'economy') loadPrices();
   if (tab === 'leveling') leveling.start();
-  if (tab === 'tools') tools.open();
+  if (tab === 'tools') tools.open(); else tools.close();
   if (tab === 'wealth') wealth.open();
+  live.shown(tab === 'live');
 }
 for (const b of document.querySelectorAll('.rail button')) deck.onTap(b, () => show(b.dataset.tab));
 
@@ -63,7 +65,8 @@ window.addEventListener('message', (e) => {
   if (e.source === window.parent && e.data?.deckpad === 'browser-opened') show('web');
 });
 dockBrowser(false); // tell the screen app this page docks the browser
-if (location.hash.length > 1) show(location.hash.slice(1).split('/')[0]); // #economy, #character/pick…, for building and testing
+if (location.hash.length > 1) show(location.hash.slice(1).split('/')[0]); // #economy, #character/pick, #tools/lab…, for building and testing
+if (/^#tools\/\w+$/.test(location.hash)) tools.open(location.hash.split('/')[1]);
 
 // ---- game and log ----------------------------------------------------------------------------
 
@@ -179,6 +182,7 @@ function toast(text) {
 }
 maps.init($('#maps'), { variant, note: (t) => toast(t) }).then(renderSession);
 if ($('#wealth')) wealth.init($('#wealth'), { variant, toast, goto: (tab) => show(tab) });
+live.init($('#live'), { variant, toast, show: (tab) => show(tab) });
 tools.init($('#tools'), {
   variant,
   toast,
@@ -197,9 +201,23 @@ setInterval(() => { if (document.querySelector('main .tab.active')?.dataset.tab 
 let aptStarted = false;
 let nextTarget = 'price-check';
 
+// The search APT ran for the item on screen: "⚡ Live search" makes it a live search (live.js).
+let itemLabel = null;
+let lastSearch = null;
+function newItem(label) {
+  itemLabel = label;
+  lastSearch = null;
+  $('#live-add').hidden = true;
+}
+deck.onTap($('#live-add'), () => { if (lastSearch) { live.add(lastSearch, itemLabel); $('#live-add').hidden = true; } });
+
 function startApt() {
   if (aptStarted) return;
   aptStarted = true;
+  apt.onTradeSearch((s) => {
+    lastSearch = s;
+    $('#live-add').hidden = false;
+  });
   apt.onHostError((e) => setItemNote(e.message === 'the game isn\'t in front' ? 'Path of Exile isn\'t in front on the PC' : e.message, 'bad'));
   apt.start($('#apt'));
 }
@@ -212,6 +230,7 @@ deck.on('clipboard', (text, { replay }) => {
   startApt();
   $('#item-empty').hidden = true;
   $('#apt').hidden = false;
+  { const l = text.split('\n').map((x) => x.trim()); newItem(/^Rarity: (Rare|Unique)/m.test(text) ? (/^Rarity: Rare/m.test(text) ? `${l[3]} (rare)` : l[2]) : l[2] ?? null); }
   apt.check(text, nextTarget);
   nextTarget = 'price-check';
   if (!replay) show('item');
@@ -393,6 +412,7 @@ build.load(variant).then(() => {
       startApt();
       $('#item-empty').hidden = true;
       $('#apt').hidden = false;
+      { const l = text.split('\n'); newItem(`${label}: ${/^Rarity: Unique/m.test(text) ? l[2] : l[3] ?? l[2]}`); }
       apt.check(text, 'price-check');
       show('item');
       setItemNote(`${label}: Awakened PoE Trade's search`, '');

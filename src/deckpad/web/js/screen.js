@@ -316,8 +316,10 @@ function renderCompanion(c) {
     }
     shownUrl = c.url ?? null;
     dockWanted = null; // another page: it says for itself whether it docks the browser
+    panelWanted = null;
     console.info('deckpad:browser {"reset":true}');
     dockSent = '';
+    panelSent = '';
     syncDock();
   }
 }
@@ -329,13 +331,34 @@ function renderCompanion(c) {
 // line, which the app only accepts from this page's own script. The browser keeps its page while hidden.
 
 let dockWanted = null; // {show, rect} from the pack
+let panelWanted = null; // {show, rect, url}: a page inside one of its tabs
+let panelSent = '';
 
 window.addEventListener('message', (e) => {
   const frame = $('#companion iframe');
-  if (!frame || e.source !== frame.contentWindow || e.data?.deckpad !== 'browser') return;
-  dockWanted = { show: !!e.data.show, rect: e.data.rect ?? null };
-  syncDock();
+  if (!frame || e.source !== frame.contentWindow) return;
+  const d = e.data ?? {};
+  if (d.deckpad === 'browser' && d.panel) {
+    panelWanted = { show: !!d.show, rect: d.rect ?? null, url: typeof d.url === 'string' && /^https:\/\//.test(d.url) ? d.url : null };
+    syncDock();
+  } else if (d.deckpad === 'browser') {
+    dockWanted = { show: !!d.show, rect: d.rect ?? null };
+    syncDock();
+  } else if (d.deckpad === 'trade' && d.cmd && typeof d.cmd === 'object') {
+    // The trade agent (screen.qml): live searches, signed in as the browser view is.
+    console.info(`deckpad:trade ${JSON.stringify(d.cmd)}`);
+  } else if (d.deckpad === 'rumble') {
+    // A short buzz of the Deck's own controller (a live search hit).
+    const v = (x) => Math.round(Math.min(1, Math.max(0, Number(x) || 0)) * 65535);
+    link.send({ t: 'rumble', left: v(d.left ?? 0.5), right: v(d.right ?? 0.5), ms: Math.min(1000, Math.max(0, Number(d.ms) || 200)) });
+  }
 });
+
+// The trade agent's events, back to the pack.
+window.deckpadTrade = (events) => {
+  const frame = $('#companion iframe');
+  if (frame && shownUrl && Array.isArray(events)) frame.contentWindow.postMessage({ deckpad: 'trade', events }, new URL(shownUrl).origin);
+};
 
 let dockSent = '';
 function syncDock() {
@@ -348,6 +371,14 @@ function syncDock() {
   }
   const line = `deckpad:browser ${JSON.stringify({ dock: true, ...msg })}`;
   if (line !== dockSent) { dockSent = line; console.info(line); }
+  let pmsg = { panel: true, show: false };
+  if (frame && panelWanted?.show && panelWanted.rect && current === 'companion') {
+    const f = frame.getBoundingClientRect();
+    const r = panelWanted.rect;
+    pmsg = { panel: true, show: true, x: Math.round(f.left + r.x), y: Math.round(f.top + r.y), w: Math.round(r.w), h: Math.round(r.h), url: panelWanted.url };
+  }
+  const pline = `deckpad:browser ${JSON.stringify(pmsg)}`;
+  if (pline !== panelSent) { panelSent = pline; console.info(pline); }
 }
 new ResizeObserver(() => syncDock()).observe(document.body);
 

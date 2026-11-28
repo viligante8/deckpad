@@ -8,6 +8,15 @@ import { PACK } from './shared.js';
 let frame = null;
 let ready = null;
 let onError = null;
+let onSearch = null;
+
+// Every search APT runs on the trade site ({api, scope, id, query, total}): the Item tab offers it as a
+// live search (live.js).
+export function onTradeSearch(fn) {
+  onSearch = fn;
+}
+
+const SEARCH = /^www\.pathofexile\.com\/api\/(trade2?)\/search\/([^?#]+?)\/?(?:\?.*)?$/;
 
 // Errors from what APT asked the PC to do (the game not in front, say), for the pack to show.
 export function onHostError(fn) {
@@ -32,11 +41,20 @@ export function start(container) {
 function host() {
   return {
     // APT asks for "www.pathofexile.com/api/…", "poe.ninja/…": always https.
-    proxy: (url, init = {}) => deck.fetch(`https://${url}`, {
-      method: init.method ?? 'GET',
-      headers: Object.fromEntries(new Headers(init.headers ?? {})),
-      body: init.body ?? null,
-    }),
+    proxy: async (url, init = {}) => {
+      const r = await deck.fetch(`https://${url}`, {
+        method: init.method ?? 'GET',
+        headers: Object.fromEntries(new Headers(init.headers ?? {})),
+        body: init.body ?? null,
+      });
+      const m = SEARCH.exec(url);
+      if (m && (init.method ?? 'GET').toUpperCase() === 'POST' && r.ok && onSearch) {
+        r.clone().json().then((d) => {
+          if (d?.id) onSearch({ api: m[1], scope: m[2], id: d.id, total: d.total ?? null, query: JSON.parse(init.body ?? 'null') });
+        }).catch(() => {});
+      }
+      return r;
+    },
     getConfig: async () => {
       const saved = await deck.store.get('apt-config');
       return typeof saved === 'string' ? saved : null;
