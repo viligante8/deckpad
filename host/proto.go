@@ -2,7 +2,8 @@ package main
 
 // The agent <-> hub protocol: newline-delimited JSON over TCP (port 8767).
 //
-//	agent -> hub  {"t":"hello","host":"GAMING-PC","os":"windows","version":"0.1.0"}
+//	agent -> hub  {"t":"hello","host":"GAMING-PC","os":"windows","version":"0.2.0","proof":"..."}
+//	hub -> agent  {"t":"welcome","proof":"..."}                    (TLS and the pairing code: pair.go)
 //	hub -> agent  {"t":"watch","watch":[{"pack":"poe","detect":[...],"tail":[...],"clipboard":{...}}]}
 //	agent -> hub  {"t":"games","running":[{"pack":"poe","variant":"poe2","pid":42,"exe":"C:/...","foreground":true}]}
 //	agent -> hub  {"t":"log","pack":"poe","file":"Client.txt","lines":["..."],"backlog":true}
@@ -14,7 +15,7 @@ package main
 // whenever it starts tailing): packs rebuild their state from it instead of appending.
 
 const (
-	Version     = "0.1.0"
+	Version     = "0.2.0"
 	AgentPort   = 8767 // hub: agents connect here
 	HTTPPort    = 8766 // hub: the Deck loads packs from here, over the cable
 	DiscoverUDP = 8768 // hub: broadcasts where it is, so agents need no configuration
@@ -58,4 +59,5 @@ type Msg struct {
 	Root    string      `json:"root,omitempty"`   // files: which of the pack's folders
 	Op      string      `json:"op,omitempty"`     // files: list or read
 	Files   []FileInfo  `json:"files,omitempty"`  // files: the listing
+	Proof   string      `json:"proof,omitempty"`  // hello, welcome: knows the pairing code (pair.go)
 }

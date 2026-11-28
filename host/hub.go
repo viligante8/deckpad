@@ -11,6 +11,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -142,10 +143,20 @@ func (h *Hub) sendWatch(a *agentConn) {
 }
 
 func (h *Hub) Run(ctx context.Context) error {
+	if _, created, err := hubPairing(); err != nil {
+		return fmt.Errorf("pairing code: %w", err)
+	} else if created {
+		log.Printf("hub: made a pairing code for agents (%s): `deckhost pair` shows it", pairingPath())
+	}
+	tlsConf, err := hubTLS()
+	if err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", AgentPort))
 	if err != nil {
 		return fmt.Errorf("agents port %d: %w", AgentPort, err)
 	}
+	ln = tls.NewListener(ln, tlsConf)
 	go func() { <-ctx.Done(); ln.Close() }()
 	go h.acceptAgents(ln)
 	go h.announce(ctx)
@@ -182,7 +193,23 @@ func (h *Hub) acceptAgents(ln net.Listener) {
 
 func (h *Hub) serveAgent(conn net.Conn) {
 	defer conn.Close()
-	a := &agentConn{out: make(chan Msg, 8)}
+	tc, ok := conn.(*tls.Conn)
+	if !ok {
+		return
+	}
+	sc := bufio.NewScanner(conn)
+	sc.Buffer(make([]byte, 64<<10), 16<<20)
+	code, err := readPairing() // read each time, so a new code (deckhost pair --new) needs no restart
+	if err != nil {
+		log.Printf("hub: agent from %s: pairing code: %v", conn.RemoteAddr(), err)
+		return
+	}
+	hello, err := hubAuth(tc, sc, code)
+	if err != nil {
+		log.Printf("hub: agent from %s refused: %v", conn.RemoteAddr(), err)
+		return
+	}
+	a := &agentConn{host: hello.Host, os: hello.OS, out: make(chan Msg, 8)}
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
@@ -200,36 +227,23 @@ func (h *Hub) serveAgent(conn net.Conn) {
 			}
 		}
 	}()
-	sc := bufio.NewScanner(conn)
-	sc.Buffer(make([]byte, 64<<10), 16<<20)
-	registered := false
+	h.mu.Lock()
+	h.agents[a] = true
+	h.mu.Unlock()
+	log.Printf("hub: agent %s (%s, %s) connected from %s", a.host, a.os, hello.Version, conn.RemoteAddr())
+	h.sendWatch(a)
 	for sc.Scan() {
 		var m Msg
 		if json.Unmarshal(sc.Bytes(), &m) != nil {
 			continue
 		}
-		if !registered {
-			if m.T != "hello" {
-				return
-			}
-			a.host, a.os = m.Host, m.OS
-			h.mu.Lock()
-			h.agents[a] = true
-			h.mu.Unlock()
-			registered = true
-			log.Printf("hub: agent %s (%s, %s) connected from %s", a.host, a.os, m.Version, conn.RemoteAddr())
-			h.sendWatch(a)
-			continue
-		}
 		h.ingest(a, m)
 	}
-	if registered {
-		log.Printf("hub: agent %s disconnected", a.host)
-		h.mu.Lock()
-		delete(h.agents, a)
-		h.mu.Unlock()
-		h.updateGames()
-	}
+	log.Printf("hub: agent %s disconnected", a.host)
+	h.mu.Lock()
+	delete(h.agents, a)
+	h.mu.Unlock()
+	h.updateGames()
 }
 
 func (h *Hub) ingest(a *agentConn, m Msg) {

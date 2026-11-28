@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"unicode/utf16"
 )
@@ -33,6 +32,9 @@ func install(role string, args []string) error {
 		return err
 	}
 	fmt.Printf("deckhost %s starts at login now, and runs: %s\nlog: %s\n", role, exe, logPath)
+	if _, err := readPairing(); role == "agent" && err != nil {
+		fmt.Printf("not paired yet: run `deckhost pair` on the hub's computer, then `%s pair <code>` here\n", filepath.Base(exe))
+	}
 	return nil
 }
 
@@ -58,15 +60,7 @@ func serviceArgs(role string, args []string, logPath string) []string {
 	return append(out, "--log", logPath)
 }
 
-func defaultLogPath(role string) string {
-	if runtime.GOOS == "windows" {
-		if dir := os.Getenv("LOCALAPPDATA"); dir != "" {
-			return filepath.Join(dir, "DeckPad", role+".log")
-		}
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".deckpad", role+".log")
-}
+func defaultLogPath(role string) string { return filepath.Join(configDir(), role+".log") }
 
 func xmlText(s string) string {
 	var b strings.Builder

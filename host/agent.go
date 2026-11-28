@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,27 +35,46 @@ const scanEvery = 2 * time.Second
 func runAgent(ctx context.Context, hubAddr string) {
 	host, _ := os.Hostname()
 	lastErr := ""
+	say := func(e string) { // retrying every few seconds: say each problem once
+		if e != lastErr {
+			log.Print(e)
+			lastErr = e
+		}
+	}
 	for ctx.Err() == nil {
+		code, err := readPairing() // read each time: pairing while the agent runs works without a restart
+		if err != nil {
+			if err.Error() == errNotPairedYet {
+				say("agent: not paired yet: run `deckhost pair` on the hub's computer, then `deckhost pair <code>` here")
+			} else {
+				say("agent: " + err.Error())
+			}
+			sleep(ctx, 5*time.Second)
+			continue
+		}
 		addr := hubAddr
 		if addr == "" {
-			log.Printf("agent: looking for the DeckPad hub on the network (UDP %d)…", DiscoverUDP)
+			if lastErr == "" {
+				log.Printf("agent: looking for the DeckPad hub on the network (UDP %d)…", DiscoverUDP)
+			}
 			addr = discoverHub(ctx)
 			if addr == "" {
 				return
 			}
 		}
-		conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: agentTLS()}
+		conn, err := d.DialContext(ctx, "tcp", addr)
 		if err != nil {
-			if e := err.Error(); e != lastErr { // retrying every 3 s: say it once
-				log.Printf("agent: hub %s: %v (retrying)", addr, err)
-				lastErr = e
-			}
+			say(fmt.Sprintf("agent: hub %s: %v (retrying)", addr, err))
 			sleep(ctx, 3*time.Second)
 			continue
 		}
+		if err := agentSession(ctx, conn.(*tls.Conn), host, code); err != nil {
+			say(fmt.Sprintf("agent: hub %s: %v (retrying)", addr, err))
+			sleep(ctx, 10*time.Second)
+			continue
+		}
 		lastErr = ""
-		log.Printf("agent: connected to the hub at %s", addr)
-		agentSession(ctx, conn, host)
 		log.Printf("agent: lost the hub")
 		sleep(ctx, 2*time.Second)
 	}
@@ -67,10 +87,16 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-func agentSession(parent context.Context, conn net.Conn, host string) {
+// agentSession pairs with the hub and serves it until the link drops. It returns an error only if pairing failed.
+func agentSession(parent context.Context, conn *tls.Conn, host, code string) error {
+	defer conn.Close()
+	r := bufio.NewReader(conn)
+	if err := agentAuth(conn, r, code, Msg{T: "hello", Host: host, OS: runtime.GOOS, Version: Version}); err != nil {
+		return err
+	}
+	log.Printf("agent: connected to the hub at %s", conn.RemoteAddr())
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	defer conn.Close()
 
 	out := make(chan Msg, 64)
 	send := func(m Msg) {
@@ -94,14 +120,13 @@ func agentSession(parent context.Context, conn net.Conn, host string) {
 			}
 		}
 	}()
-	send(Msg{T: "hello", Host: host, OS: runtime.GOOS, Version: Version})
 
 	watch := make(chan []WatchSpec, 1)
 	press := make(chan Msg, 4)
 	files := make(chan Msg, 8)
 	go func() {
 		defer cancel()
-		sc := bufio.NewScanner(conn)
+		sc := bufio.NewScanner(r) // r may hold what the hub sent right after its welcome
 		sc.Buffer(make([]byte, 64<<10), 4<<20)
 		for sc.Scan() {
 			var m Msg
@@ -132,6 +157,7 @@ func agentSession(parent context.Context, conn net.Conn, host string) {
 		}
 	}()
 	monitor(ctx, watch, press, files, send)
+	return nil
 }
 
 type tailer struct {

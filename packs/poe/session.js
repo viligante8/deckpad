@@ -35,7 +35,7 @@ export function newSession() {
     zone: null,         // {name, id, level, kind, seed, since}
     pending: null,      // the "Generating level" before "You have entered"
     run: null,          // the map run in progress (also between portals, while in hideout)
-    kills: null,        // {count, at}: the last /kills answer
+    kills: null,        // {count, at}: the last /kills answer (typed by you)
     runs: [],           // finished runs, oldest first
     deaths: [],         // {at, zone}
     levels: [],         // {level, at}

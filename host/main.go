@@ -3,12 +3,14 @@
 //	deckhost hub       on the Mac the Deck is plugged into: serves game packs to the Deck
 //	deckhost agent     on the gaming PC: tells the hub which game runs, tails its log, sends copied items
 //	deckhost install   runs either one at login (a LaunchAgent on macOS, a scheduled task on Windows)
+//	deckhost pair      shows the hub's pairing code, or saves it on the agent's computer (pair.go)
 //
 // With no command it's an agent on Windows and a hub elsewhere, so on the PC you just run the .exe.
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -66,6 +68,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "deckhost:", err)
 			os.Exit(1)
 		}
+	case "pair":
+		if err := pair(args); err != nil {
+			fmt.Fprintln(os.Stderr, "deckhost:", err)
+			os.Exit(1)
+		}
 	case "version", "--version", "-version":
 		fmt.Println("deckhost", Version)
 	default:
@@ -80,6 +87,8 @@ const usage = `usage: deckhost <command> [flags]
   agent      tell the hub which game runs, tail its log, send copied items (the gaming PC)
   install    run the hub or the agent at login: deckhost install [hub|agent] [its flags]
   uninstall  stop that: deckhost uninstall [hub|agent]
+  pair       on the hub's computer: show the pairing code agents need (--new: a new one)
+             on the agent's computer: deckhost pair <code>
   version
 
 With no command it's an agent on Windows and a hub elsewhere. "deckhost hub -h" lists the hub's flags.
@@ -153,6 +162,41 @@ func parseAgent(args []string) (addr, logFile string) {
 		addr = fmt.Sprintf("%s:%d", addr, AgentPort)
 	}
 	return addr, *lf
+}
+
+// pair: with a code, save it (the agent's computer); without one, show this computer's, making one first
+// on a hub's computer.
+func pair(args []string) error {
+	fs := flag.NewFlagSet("pair", flag.ExitOnError)
+	fresh := fs.Bool("new", false, "make a new code (every agent then needs pairing again)")
+	fs.Parse(args)
+	if fs.NArg() > 0 {
+		if err := savePairing(strings.Join(fs.Args(), "")); err != nil {
+			return err
+		}
+		fmt.Printf("paired: saved in %s; a running agent uses it within seconds\n", pairingPath())
+		return nil
+	}
+	if *fresh {
+		if err := savePairing(newCode()); err != nil {
+			return err
+		}
+	}
+	code, err := readPairing()
+	if err != nil && err.Error() == errNotPairedYet && defaultRole() == "hub" {
+		code, _, err = hubPairing()
+	}
+	if err != nil {
+		if err.Error() == errNotPairedYet {
+			return errors.New("not paired: run `deckhost pair` on the hub's computer, then `deckhost pair <code>` here")
+		}
+		return err
+	}
+	fmt.Printf("pairing code: %s\non the agent's computer: deckhost pair %s\n", formatCode(code), formatCode(code))
+	if *fresh {
+		fmt.Println("(agents paired with the old code are refused from now on)")
+	}
+	return nil
 }
 
 func startLog(path string) {

@@ -257,8 +257,15 @@ It takes `deckhost`, a single Go binary (`host/`), on the computers around the D
 ```bash
 (cd host && go build -o ../dist/deckhost . && GOOS=windows GOARCH=amd64 go build -o ../dist/deckhost.exe .)
 ./dist/deckhost hub          # on the Mac, while the Deck is plugged in
+./dist/deckhost pair         # on the Mac: shows the pairing code agents need
+deckhost.exe pair <code>     # on the gaming PC, once
 deckhost.exe                 # on the gaming PC: finds the hub on the LAN by itself
 ```
+
+The hub and its agents only talk to each other with the same pairing code. The link is TLS, and each side
+proves it knows the code for that one connection, so another computer on the LAN can't pose as the hub (the
+agent presses keys and reads files for its hub) or feed the Deck as an agent. `deckhost pair --new` on the Mac
+makes a new code and turns away every agent paired with the old one. An agent on the hub's own Mac is paired already.
 
 When a game with a pack starts on the PC, the Deck switches to that pack, full screen (the corner button
 brings DeckPad's tabs back).

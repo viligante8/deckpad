@@ -61,7 +61,7 @@ The README covers what the project is and how to use it.
 | Mac | Moonlight 6.2 has DeckPad's SDL mapping in its settings (`bin/deckpad mapping --moonlight`). It covers Bluetooth too. The Mac is paired with the Deck over Bluetooth LE (2026-11-26, listed as "steamdeck"). VS Code has Bluetooth permission (for `tools/blescan.swift`). |
 | Bluetooth | DeckPad mode **auto** (saved in `/var/lib/deckpad/settings.json`), so it powers the Deck's Bluetooth on (it was off). `/etc/bluetooth/main.conf` has DeckPad's `DeviceID = usb:1209:0001:0200` (from `deckpad install`). The Deck also has bonds with AirPods, a DualSense and a keyboard: `deckpad ble forget` only removes hosts DeckPad served. |
 | Gaming PC | `vitopc` (Windows 11 25H2), reached over the owner's WireGuard VPN (~60 ms; the PC sees the Mac as the VPN's NAT address, so it can't connect back). SSH: `ssh vitopc` (user `vilig`, key `~/.ssh/vitopc`, entry in `~/.ssh/config`; Windows OpenSSH, admin, shell `cmd`). PoE 1: `H:\SteamLibrary\steamapps\common\Path of Exile`, PoE 2: `F:\SteamLibrary\steamapps\common\Path of Exile 2` (`PathOfExileSteam.exe`). Awakened PoE Trade runs there. |
-| deckhost | Hub: `dist/deckhost install hub --reverse vitopc` (2026-11-26): LaunchAgent `com.deckpad.hub` running `dist/deckhost` from this checkout (packs live from `packs/`), log `~/.deckpad/hub.log`; it keeps `ssh -R 127.0.0.1:8767` to the PC, and serves the Deck's browser view as a proxy on port 8769 (pack.json `browse` hosts; the screen app is started with `--proxy-server`). Agent: `%LOCALAPPDATA%\DeckPad\deckhost.exe install --hub 127.0.0.1`, task "DeckPad agent", log `agent.log` next to it, with a **Defender exclusion** for that folder (gotcha 22). Update the PC: `deckhost.exe uninstall`, `scp dist/deckhost.exe vitopc:AppData/Local/DeckPad/`, `deckhost.exe install --hub 127.0.0.1`. |
+| deckhost | Hub: `dist/deckhost install hub --reverse vitopc` (2026-11-26): LaunchAgent `com.deckpad.hub` running `dist/deckhost` from this checkout (packs live from `packs/`), log `~/.deckpad/hub.log`; it keeps `ssh -R 127.0.0.1:8767` to the PC, and serves the Deck's browser view as a proxy on port 8769 (pack.json `browse` hosts; the screen app is started with `--proxy-server`). Agent: `%LOCALAPPDATA%\DeckPad\deckhost.exe install --hub 127.0.0.1`, task "DeckPad agent", log `agent.log` next to it, with a **Defender exclusion** for that folder (gotcha 22). Update the PC: `deckhost.exe uninstall`, `scp dist/deckhost.exe vitopc:AppData/Local/DeckPad/`, `deckhost.exe install --hub 127.0.0.1`. Paired (0.2.0, 2026-11-27): the code is in `~/.deckpad/pairing` on the Mac and `%LOCALAPPDATA%\DeckPad\pairing` on the PC (`deckhost pair` shows it, `deckhost.exe pair <code>` saves it); a 0.1 agent or hub is refused (no TLS). |
 | PoB / leveling | The hub's `pob` service runs `~/dev/PathOfBuilding` (PoB 2.69, unmodified) with Homebrew's LuaJIT through `host/pob/worker.lua` (~2-7 s to start, kept running; the last build is in `~/.deckpad/data/pob/poe1/last.json`). `~/dev/PathOfBuilding-PoE2` for PoE 2 (same worker, its own process). The account is in the hub store (`account-poe1`, from PoB's `lastAccountName` on the PC). Cloned 2026-11-26: `~/dev/exile-leveling`, `~/dev/Exile-UI`, `~/dev/Exiled-Exchange-2`, `~/dev/PathOfBuilding-PoE2`. Hub store per pack in `~/.deckpad/data/<pack>/` (build, account, maps history, map-info ranks, search strings, guide progress). |
 | GGG API | The owner's OAuth app `pathofexilebuildpricer` (confidential client; grants `authorization_code`, `client_credentials`, **no refresh token**, so a sign-in lasts GGG's 28 days; redirect `https://www.vito.codes/poe/oauth`, the owner's site, which checks its own state). Credentials in `~/.deckpad/ggg.json` (0600: client id, secret copied from `~/dev/CraftOfExileAPI/.env`, redirect, contact from `~/dev/poe-trade-mcp/.env`); token in `~/.deckpad/ggg-token.json` (0600). The same app runs the stash-river collector (`client_credentials`, `service:psapi`). GGG takes no new app registrations at the moment. |
 | Wealth worker | `host/wealth` (Rust, Exilence CE NG's `domain` + `ninja` crates by git tag) built with Homebrew's rustup (`cargo build --release`); the hub finds `host/wealth/target/release/deckpad-wealth`. |
@@ -268,7 +268,7 @@ companion pushes from the Mac over the cable.
 30. **GGG's developer policy** (pathofexile.com/developer/docs, read 2026-11-26): undocumented endpoints are off limits
     (reverse engineering, ToS 7i), which rules out the POESESSID `character-window` stash endpoint and Wealthy Exile's private
     API; input automation must be one action per manual key press, with **no timers, file-change or screen triggers**. The
-    Session tab's `/kills` (typed after each map, triggered by the log) breaks that rule: it's off by default and should go.
+    The Session tab's automatic `/kills` (typed after each map, triggered by the log) broke that rule and is gone (2026-11-27).
     Reading the log or clipboard is allowed only while the user knows it's happening.
 32. **GGG's rate limits are paced by `host/ggglimit.go`**, a port of CraftOfExileAPI's `TradeRateLimiter` (per policy, rule
     families merged, the `-State` counts adopted because the website counts too, restrictions and Retry-After honoured, a slot
@@ -328,8 +328,9 @@ renders at 1280×800), not yet by hand on the Deck:
   - zone layouts (Act-Decoder) in the Leveling tab's side panel, opening by itself in areas that have them
   - Session tab (`maps.js`): content per map from league NPCs' dialogue (its patterns and mechanic list; needs the
     game's "output all dialogue to chat", on on the PC) and its side areas (a vaal area no longer ends the map);
-    every map kept on the Mac (hub store `maps-poe1`, survives the log); "Per map" = its statlas; kills via
-    `/kills` typed by the agent after each map (its "You have killed # monsters"), **off by default, untested**
+    every map kept on the Mac (hub store `maps-poe1`, survives the log); "Per map" = its statlas; a map's kills
+    only when you type `/kills` yourself before and after it (its "You have killed # monsters" answer). The automatic one
+    is gone (gotcha 30). A live kill counter isn't possible: the PC's Client.txt has no line per kill, only those answers
   - Item tab: a copied map gets its map-info panel (short mod names by type, ranks 0-4 you set by tapping)
   - Tools tab (`tools.js`): poewiki search (opening section on the Deck, one tap for zone/item/main skill),
     Betrayal sheet, timeless jewel seed explorer (copy a jewel; its CSVs gzipped), search strings (pasted into the
@@ -432,7 +433,7 @@ by hand, so probably PoE's controller mode); the owner moved on from them.
 
 PoE packs roadmap, reusing what's already in ~/dev rather than rewriting it (and PoE facts from the wiki, GGG's
 data and Craft of Exile, never from memory: the rules in `~/dev/CraftOfExileAPI/CLAUDE.md`):
-- By hand on the Deck, everything above marked untested: R5, the PoB item strip after a gear swap, `/kills`,
+- By hand on the Deck, everything above marked untested: R5, the PoB item strip after a gear swap,
   content icons, map-info with real maps and waystones, a real timeless jewel, zone layouts and the guides in game.
 - Item: the Craft of Exile API (`~/dev/CraftOfExileAPI`, `POST /items/parse`) for craft hints if APT's own CoE link
   isn't enough.
@@ -443,7 +444,7 @@ data and Craft of Exile, never from memory: the rules in `~/dev/CraftOfExileAPI/
 - Data: RePoE (`~/dev/repoe`, `~/dev/poe1`), LibGGPK3 for anything not exported.
 - Local services beyond PoB (the CoE API on localhost:5256) would be hub services like `pob` (pack.json
   `services`); `network` stays internet hosts only.
-- Hub to-dos: a pairing token for agents (anyone on the LAN can connect now), per-pack origins (packs share
+- Hub to-dos: per-pack origins (packs share
   the hub's origin, so their localStorage isn't separated), the Deck showing an error page while the hub is down,
   touch-only taps inside pack pages.
 

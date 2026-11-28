@@ -101,7 +101,6 @@ deck.on('lines', (lines, { reset }) => {
     if (ev === 'zone') zoneChanged = true;
   }
   if (tracked) maps.record(session.runs);
-  if (!reset && zoneChanged) maps.zone(session);
   if (session.character) character.character(session.character);
   leveling.lines(lines, { reset });
   if (session.level) leveling.setLevel(session.level);

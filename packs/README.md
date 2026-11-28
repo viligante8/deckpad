@@ -22,7 +22,8 @@ packs/poe/
 ```
 
 - The **agent** runs where the game runs (`deckhost.exe` on Windows; the hub has one built in for games on
-  the Mac). It runs no pack code: it follows what `pack.json` declares, and finds the hub by itself.
+  the Mac). It runs no pack code: it follows what `pack.json` declares, and finds the hub by itself
+  (and works only for a hub with its pairing code: `deckhost pair`).
 - The **hub** runs on the Mac the Deck is plugged into. It serves pack pages to the Deck and fetches the web
   sites a pack lists, because the Deck has no internet of its own.
 - The **page** is the pack's code. It runs on the Deck, sandboxed, and talks to the world only through the SDK.
