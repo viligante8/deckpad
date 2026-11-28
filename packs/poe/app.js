@@ -57,7 +57,6 @@ function viewsChanged(now, before) {
   if (on('economy')) loadPrices();
   if (on('leveling')) leveling.start();
   if (on('tools')) tools.open();
-  if (!now.has('tools') || editing) tools.close();
   if (on('wealth')) wealth.open();
   // Wealthy Exile itself, in the browser panel over its pane (signed in on the Deck's browser profile).
   const we = $('#wealthyexile');

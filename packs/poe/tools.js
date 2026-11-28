@@ -7,13 +7,13 @@
 //   Betrayal  each syndicate member's reward per division (Exile-UI's sheet; normal leagues, not Ruthless)
 //   Jewels    copy a timeless jewel: what it turns each notable into, socket by socket (Exile-UI's seed explorer)
 //   Search    search strings (Exile-UI's, and yours): tap one and the PC pastes it into the game's search
-//   Lab       poelab.com right in the tab (the browser panel: poelab is behind a browser check, so no data API)
+//   Lab       the day's labyrinth layouts, poelab's daily notes images (lab.js)
 //   Sites     the Deck's browser view on the hub's Sites page: the packs' bookmarks (pack.json)
 
 import { deck } from '/sdk/deckpad.js';
 import { keyboard } from './keyboard.js';
 import { EUI, PACK } from './shared.js';
-import * as webpanel from './webpanel.js';
+import * as lab from './lab.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -46,18 +46,11 @@ export function open(v = view) {
   render();
 }
 
-// The Tools tab went out of sight: the lab's panel goes too (it keeps its page for next time).
-export function close() {
-  const el = root && $('.tl-panel', root);
-  if (el) webpanel.hide(el);
-}
-
 function render() {
   if (!root) return;
   for (const b of root.querySelectorAll('#tl-nav button')) b.setAttribute('aria-selected', String(b.dataset.v === view));
   const body = $('#tl-body', root);
   body.dataset.view = view;
-  if (view !== 'lab') webpanel.hide();
   ({ wiki: renderWiki, betrayal: renderBetrayal, jewels: renderJewels, search: renderSearch, lab: renderLab })[view](body);
 }
 
@@ -260,10 +253,8 @@ async function saveSearches() {
 
 // ---- lab -------------------------------------------------------------------------------------------------
 
-// poelab.com in the tab itself: the browser panel over this area, through the Mac like the Web tab.
 function renderLab(body) {
-  if (!$('.tl-panel', body)) body.innerHTML = '<div class="tl-panel"><span>Loading poelab.com…</span></div>';
-  webpanel.show($('.tl-panel', body), 'https://www.poelab.com/');
+  lab.render(body);
 }
 
 // ---- taps -------------------------------------------------------------------------------------------------

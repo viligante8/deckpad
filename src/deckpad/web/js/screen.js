@@ -398,6 +398,9 @@ window.addEventListener('message', (e) => {
   } else if (d.deckpad === 'trade' && d.cmd && typeof d.cmd === 'object') {
     // The trade agent (screen.qml): live searches, signed in as the browser view is.
     console.info(`deckpad:trade ${JSON.stringify(d.cmd)}`);
+  } else if (d.deckpad === 'lab' && d.cmd && typeof d.cmd === 'object') {
+    // The lab agent (screen.qml): the day's labyrinth layouts from poelab, read as the browser view would.
+    console.info(`deckpad:lab ${JSON.stringify(d.cmd)}`);
   } else if (d.deckpad === 'set' && typeof d.nav_button === 'string') {
     // The pack's Settings: which button hands the controls to the screen.
     link.send({ t: 'set', nav_button: d.nav_button });
@@ -414,6 +417,12 @@ window.addEventListener('message', (e) => {
 window.deckpadTrade = (events) => {
   const frame = $('#companion iframe');
   if (frame && shownUrl && Array.isArray(events)) frame.contentWindow.postMessage({ deckpad: 'trade', events }, new URL(shownUrl).origin);
+};
+
+// The lab agent's results, back to the pack: one lab at a time, then {done: true}.
+window.deckpadLab = (r) => {
+  const frame = $('#companion iframe');
+  if (frame && shownUrl && r && typeof r === 'object') frame.contentWindow.postMessage({ deckpad: 'lab', result: r }, new URL(shownUrl).origin);
 };
 
 let dockSent = '';

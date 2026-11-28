@@ -76,6 +76,7 @@ Window {
         onJavaScriptConsoleMessage: (level, message, line, source) => {
             if (!source.startsWith(win.origin + "/")) return
             if (message.startsWith("deckpad:trade ")) { win.tradeCommand(message.slice(14)); return }
+            if (message.startsWith("deckpad:lab ")) { win.labCommand(message.slice(12)); return }
             if (!message.startsWith("deckpad:browser ")) return
             let m = {}
             try { m = JSON.parse(message.slice(16)) } catch (e) { return }
@@ -191,6 +192,80 @@ Window {
         onTriggered: tradeView.runJavaScript("window.dpTrade ? window.dpTrade.drain() : null", (r) => {
             if (r) web.runJavaScript("window.deckpadTrade && window.deckpadTrade(" + r + ")")
         })
+    }
+
+    // The lab agent (labagent.js): the day's labyrinth layouts from poelab.com, read in an off-screen page
+    // on the browser profile (poelab is behind a browser check that a page out of view doesn't pass, and a
+    // program never does). poelab's menu gives each lab's notes page; each one gives its image. Results go
+    // back to the screen page one lab at a time (window.deckpadLab), then {done: true}.
+    property var labQueue: []
+    property var labNotes: ({})
+    property string labStep: ""    // "", "menu" (poelab's front page), "page" (a lab's notes)
+    property bool labLoaded: false
+    property int labWait: 0
+    function labCommand(json) {
+        let c = null
+        try { c = JSON.parse(json) } catch (e) { return }
+        if (!c || c.op !== "fetch" || !Array.isArray(c.labs) || labStep !== "") return
+        labQueue = c.labs.filter((l) => ["normal", "cruel", "merciless", "uber"].indexOf(l) >= 0)
+        if (!labQueue.length) return
+        labNotes = {}
+        labGo("menu", "https://www.poelab.com/")
+    }
+    function labGo(step, url) { labStep = step; labWait = 0; labLoaded = false; labView.url = url }
+    function labSend(json) { web.runJavaScript("window.deckpadLab && window.deckpadLab(" + json + ")") }
+    function labNext() {
+        if (!labQueue.length) { labStep = ""; labView.url = "about:blank"; labSend('{"done":true}'); return }
+        const lab = labQueue[0]
+        if (!labNotes[lab]) { labSend(JSON.stringify({ lab: lab, error: "poelab's menu has no " + lab + " notes" })); labQueue = labQueue.slice(1); labNext(); return }
+        labGo("page", labNotes[lab])
+    }
+    function labFail(error) {
+        labSend(JSON.stringify({ lab: labQueue[0] || null, error: error }))
+        labQueue = []
+        labNext()
+    }
+    WebEngineView {
+        id: labView
+        x: win.width; y: 0; width: 1280; height: 800   // off screen, but rendering (in a hidden view poelab's check stalled)
+        profile: deckProfile
+        settings.focusOnNavigationEnabled: false
+        Component.onCompleted: {
+            const a = WebEngine.script()
+            a.name = "deckpad-lab-agent"
+            a.injectionPoint = WebEngineScript.DocumentReady
+            a.worldId = WebEngineScript.MainWorld
+            a.sourceUrl = Qt.resolvedUrl("labagent.js")
+            labView.userScripts.insert(a)
+        }
+        onLoadingChanged: (info) => {
+            if (info.status === WebEngineLoadingInfo.LoadStartedStatus) win.labLoaded = false
+            else if (info.status === WebEngineLoadingInfo.LoadSucceededStatus) win.labLoaded = true
+            else if (info.status === WebEngineLoadingInfo.LoadFailedStatus && win.labStep !== "" && info.url.toString() !== "about:blank")
+                win.labFail("poelab didn't load (" + info.errorString + ")")
+        }
+    }
+    Timer {
+        interval: 1000; repeat: true; running: win.labStep !== ""
+        onTriggered: {
+            win.labWait += 1
+            if (win.labWait > 45) { win.labFail(win.labStep === "menu" ? "check" : "timeout"); return }
+            if (!win.labLoaded) return
+            labView.runJavaScript("window.dpLab ? [dpLab.state(), dpLab.result()] : null", (r) => {
+                if (!r || win.labStep === "") return
+                let s = {}
+                try { s = JSON.parse(r[0]) } catch (e) { return }
+                if (win.labStep === "menu") {
+                    if (Object.keys(s.notes).length) { win.labNotes = s.notes; win.labNext() }
+                    else if (win.labWait > 20) win.labFail(s.check ? "check" : "poelab's menu has no daily notes")
+                    return
+                }
+                const lab = win.labQueue[0]
+                if (r[1]) { win.labSend(r[1]); win.labQueue = win.labQueue.slice(1); win.labNext(); return }
+                if (s.error) { win.labSend(JSON.stringify({ lab: lab, error: s.error })); win.labQueue = win.labQueue.slice(1); win.labNext(); return }
+                if (!s.check && !s.busy) labView.runJavaScript("window.dpLab.grab(" + JSON.stringify(lab) + ")")
+            })
+        }
     }
 
     // The browser view: pages a game pack opens and the Sites page's bookmarks, online through the

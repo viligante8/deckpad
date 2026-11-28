@@ -262,7 +262,13 @@ companion pushes from the Mac over the cable.
 26. **Exiled Exchange 2's modules import each other in a cycle** (`help/tips.ts` reads `TipsFrequency` from
     `Config.ts` while loading). The engine's `entry.ts` imports `@/web/App.vue` first, as the app's `main.ts` does,
     which is the order that resolves it; anything else gives "undefined is not an object" in the bundle.
-27. **poelab.com is behind a Cloudflare check**: no automated fetching (the Deck opens it in the browser view).
+27. **poelab.com is behind a Cloudflare check**: curl gets 403 for everything, images included. Tools → Lab (`lab.js`) gets the
+    day's layouts through the screen app's lab agent (`shell/labagent.js` in `screen.qml`'s off-screen `labView`, the browser
+    profile): poelab's front page for its menu's "… Labyrinth Daily Notes" links, then each notes page's `#notesImg`
+    (`wp-content/labfiles/<date>_<upload time>_<lab>.jpg`, unguessable; also `-poi.jpg` and a Lab Compass JSON), fetched from
+    poelab's own origin. Only when the Lab view is opened and a lab isn't today's (UTC date), at most every 10 minutes; kept
+    in the hub store (`poelab-<lab>`). A hidden view (`visible: false`) stalled on the check; the off-screen one passed with
+    the profile's clearance cookie (2026-11-28, all four in ~20 s). The "check" error path (no clearance yet) isn't tried.
 28. **Two quick store writes to one key** shared a temp file and the second failed (fixed: a temp file per write).
 29. **QtWebEngine forgets everything by default** (Qt 6's default profile is off-the-record), so a sign-in in the browser
     view was gone the next launch. `screen.qml` uses a named `WebEngineProfile`. Qt 6.9+ asks for `WebEngineProfilePrototype`,
@@ -474,7 +480,7 @@ crafting hints.
   listing arrived in two minutes on a broad search; the status line now shows sign-in, listings seen and fetch errors. **Not
   yet verified end to end.**
 - **Pages inside a tab** (`webpanel.js`, `screen.qml`'s `panelView`, a second view on the same profile with Back/↻/⌂):
-  Tools → Lab shows poelab.com right there. Verified on the Deck.
+  Tools → Lab showed poelab.com there; it now shows the day's layout images instead (gotcha 27). Wealthy Exile uses it.
 - **Wealthy Exile in its own workspace** (2026-11-28, owner: "rather than reinvent wealthy exile… nesting it"; a native tracker
   only if it's as good as WE or better: WE prices in the background on its server, syncs faster, and has nicer graphs). The rail's
   last workspace is wealthyexile.com in the browser panel (`ADDED` in `workspaces.js` adds it once to saved layouts; removing it
