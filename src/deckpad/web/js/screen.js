@@ -29,7 +29,13 @@ const link = new DeckLink(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${
 const view = new DeckView($('#s-deck'));
 let layout = null;
 let deck = null;
-let state = { bridge: false, source: 'deck', imu: true };
+let state = { bridge: false, source: 'deck', imu: true, bridge_when: 'app' };
+// Set by the screen app (screen.qml): whether its window is in front. Plain browsers never set it.
+let appActive = null;
+window.deckpadActive = (on) => {
+  appActive = !!on;
+  link.send({ t: 'app', active: appActive });
+};
 let usb = null;
 let net = null;
 let usbBusy = false;
@@ -61,6 +67,7 @@ link.on('hello', (msg) => {
   // A restarted daemon may serve a newer page: reload so the Deck never runs stale code.
   if (daemonStarted !== null && msg.started !== daemonStarted) location.reload();
   daemonStarted = msg.started;
+  if (appActive !== null) link.send({ t: 'app', active: appActive }); // a restarted daemon forgot it
   layout = new DeckLayout(msg.layout);
   state = msg.state;
   usb = msg.usb;
@@ -144,6 +151,7 @@ function renderStatus() {
   pill.querySelector('span').textContent = tone === 'good' ? (viaUsb ? 'USB connected' : 'Bluetooth connected') : title;
 
   $('#t-bridge').setAttribute('aria-pressed', String(!!state.bridge));
+  $('#t-bridge span').textContent = !state.bridge ? 'off: the host gets no input' : state.bridge_when === 'always' ? 'always, even with DeckPad closed' : 'while DeckPad is open and in front';
   $('#t-source').setAttribute('aria-pressed', String(state.source === 'steam'));
   $('#t-imu').setAttribute('aria-pressed', String(!!state.imu));
   $('#t-usb').setAttribute('aria-pressed', String(!!usb?.gadget));
@@ -171,7 +179,12 @@ function renderStatus() {
   ].join('');
 }
 
-onTap($('#t-bridge'), () => link.send({ t: 'set', bridge: !state.bridge }));
+// Off → while DeckPad is open → always → off.
+onTap($('#t-bridge'), () => {
+  if (!state.bridge) link.send({ t: 'set', bridge: true, bridge_when: 'app' });
+  else if (state.bridge_when === 'app') link.send({ t: 'set', bridge_when: 'always' });
+  else link.send({ t: 'set', bridge: false });
+});
 onTap($('#t-source'), () => link.send({ t: 'set', source: state.source === 'steam' ? 'deck' : 'steam' }));
 onTap($('#t-imu'), () => link.send({ t: 'set', imu: !state.imu }));
 onTap($('#t-usb'), () => { if (!usbBusy) link.send({ t: 'usb', on: !usb?.gadget }); });

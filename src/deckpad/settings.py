@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 SYSTEM_DIR = Path("/var/lib/deckpad")
 BLE_MODES = ("off", "auto", "on")
-DEFAULTS = {"ble": "off", "ble_hosts": [], "macros": None, "macro_profile": None}
+DEFAULTS = {"ble": "off", "ble_hosts": [], "macros": None, "macro_profile": None, "bridge_when": "app"}
 
 
 def default_path() -> Path:

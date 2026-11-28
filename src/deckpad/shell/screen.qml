@@ -27,6 +27,11 @@ Window {
 
     readonly property string hub: sites.replace(/\/sites$/, "")
 
+    // Whether this window is in front (Steam's menu over it, another game, or quitting puts it behind):
+    // the page tells the daemon, which only sends input to the host while it is (unless set to always).
+    function reportActive() { web.runJavaScript("window.deckpadActive && window.deckpadActive(" + win.active + ")") }
+    onActiveChanged: reportActive()
+
     // One profile kept on disk for both views, so a sign-in in the browser view (the trade site,
     // a forum) is still there next time. Qt's default profile forgets everything on exit.
     // (Qt 6.9+ prefers WebEngineProfilePrototype, but its instance() bound straight into a view
@@ -54,6 +59,7 @@ Window {
                 retry.start()
             } else if (info.status === WebEngineLoadingInfo.LoadSucceededStatus) {
                 waiting.visible = false
+                win.reportActive()
             }
         }
         // A crashed renderer would otherwise leave a blank screen.

@@ -25,6 +25,9 @@ log = logging.getLogger(__name__)
 
 FRAME_CONTROLLER = 1  # binary frame: u8 kind, f64 deck time (ms since epoch), raw 64-byte report
 SOURCES = ("deck", "steam")
+# When input goes to the host: "app" only while DeckPad's screen app is open and in front (so using the
+# Deck itself, Steam's menus or another game, doesn't also drive the host), "always" whenever it's on.
+BRIDGE_WHEN = ("app", "always")
 MAX_RUMBLE_MS = 3000
 # Macros only go to the host while one of these is the Mac's front app, when the companion
 # reports it, so a tap can't type "/exit⏎" into a terminal. No report (no companion): allowed.
@@ -67,6 +70,7 @@ class Daemon:
         self.source = opts.source
         self.imu = opts.imu
         self.clients: set[WebSocket] = set()
+        self.app_clients: dict[WebSocket, bool] = {}  # the screen app's page(s): in front or not
         self.controller = Controller(self._on_report, self._devices_changed)
         self.touch = Touchscreen(self._on_touch, self._devices_changed)
         self.steampad = SteamPad(self._on_steampad, self._devices_changed)
@@ -95,6 +99,7 @@ class Daemon:
             log.warning("ignoring the saved macros: %s", e)
             self.macros = macros.defaults()
         self.macro_profile = self.settings["macro_profile"] or self.macros[0]["id"]
+        self.bridge_when = self.settings["bridge_when"] if self.settings["bridge_when"] in BRIDGE_WHEN else "app"
 
     # ---- inputs ---------------------------------------------------------------------------
 
@@ -110,7 +115,8 @@ class Daemon:
             self._last_imu_cmd = time.monotonic()
             self.controller.send_feature(report.imu_command(True))
         lent = self.screen["companion"]["buttons"] if self.clients else None
-        if not lent and not (self.bridge_enabled and self.source == "deck"):
+        forwarding = self.forwarding()
+        if not lent and not (forwarding and self.source == "deck"):
             return
         state = report.parse(raw)
         pad = gamepad.from_deck(state)
@@ -121,7 +127,7 @@ class Daemon:
                 self._broadcast({"t": "action", "action": lent[button], "button": button})
             self._lent_held = held
             pad = dataclasses.replace(pad, buttons=pad.buttons - lent.keys())
-        if self.bridge_enabled and self.source == "deck":
+        if forwarding and self.source == "deck":
             self._submit(pad)
 
     def _on_touch(self, contacts: list[dict], ts: float) -> None:
@@ -131,8 +137,28 @@ class Daemon:
     def _on_steampad(self, keys: frozenset[str], axes: dict[str, int], ts: float) -> None:
         self.rates["steampad"].tick()
         self._broadcast({"t": "steampad", "ts": ts, "keys": sorted(keys), "axes": axes}, droppable=True)
-        if self.bridge_enabled and self.source == "steam":
+        if self.forwarding() and self.source == "steam":
             self._submit(gamepad.from_x360(keys, axes))
+
+    def forwarding(self) -> bool:
+        """Whether input goes to the host now: "Send to host" is on, and (unless it's set to always) the
+        screen app is open and in front."""
+        return self.bridge_enabled and (self.bridge_when == "always" or any(self.app_clients.values()))
+
+    def _app_state(self, ws: WebSocket, active: bool | None) -> None:
+        """The screen app's page says whether it's in front (None: it closed)."""
+        before = self.forwarding()
+        if active is None:
+            self.app_clients.pop(ws, None)
+        else:
+            self.app_clients[ws] = active
+        after = self.forwarding()
+        if before and not after:
+            self._send_report(gamepad.pack(gamepad.NEUTRAL))  # nothing stays held on the host
+        if before != after:
+            log.info("input to the host %s (the screen app is %s)", "resumed" if after else "paused",
+                     "in front" if any(self.app_clients.values()) else "closed or behind")
+            self._broadcast({"t": "state", "state": self._state()})
 
     def _submit(self, pad: gamepad.PadState) -> None:
         self._send_report(gamepad.pack(pad))
@@ -162,7 +188,8 @@ class Daemon:
             ws.send(data, droppable=droppable)
 
     def _state(self) -> dict:
-        return {"bridge": self.bridge_enabled, "source": self.source, "imu": self.imu}
+        return {"bridge": self.bridge_enabled, "source": self.source, "imu": self.imu,
+                "bridge_when": self.bridge_when, "app_active": any(self.app_clients.values()), "forwarding": self.forwarding()}
 
     def info(self) -> dict:
         return {
@@ -195,6 +222,8 @@ class Daemon:
                         ws.send(json.dumps({"t": "error", "error": str(e)}))
         finally:
             self.clients.discard(ws)
+            if ws in self.app_clients:
+                self._app_state(ws, None)
             log.info("client disconnected (%d)", len(self.clients))
 
     def _command(self, ws: WebSocket, cmd: dict) -> None:
@@ -207,6 +236,8 @@ class Daemon:
             log.info("page: %s", str(cmd.get("msg", ""))[:300])
         elif kind == "screen":
             self.push_screen(cmd)
+        elif kind == "app":
+            self._app_state(ws, bool(cmd.get("active")))
         elif kind == "rumble":
             self._rumble(int(cmd.get("left", 0)), int(cmd.get("right", 0)), int(cmd.get("ms", 200)))
         elif kind == "ble":
@@ -221,6 +252,14 @@ class Daemon:
             raise ValueError(f"unknown command {kind!r}")
 
     def _set(self, cmd: dict) -> None:
+        if "bridge_when" in cmd:
+            if cmd["bridge_when"] not in BRIDGE_WHEN:
+                raise ValueError(f"bridge_when must be one of {BRIDGE_WHEN}")
+            before = self.forwarding()
+            self.bridge_when = cmd["bridge_when"]
+            self.settings.update(bridge_when=self.bridge_when)
+            if before and not self.forwarding():
+                self._send_report(gamepad.pack(gamepad.NEUTRAL))
         if "bridge" in cmd:
             self.bridge_enabled = bool(cmd["bridge"])
             if not self.bridge_enabled:
