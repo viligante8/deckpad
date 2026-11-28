@@ -51,22 +51,36 @@ let page = 0;
 
 const show = (view) => workspaces.reveal(view);
 
+let shownViews = new Set();
+
 function viewsChanged(now, before) {
-  const editing = document.body.classList.contains('editing');
+  shownViews = now;
   const on = (v) => now.has(v) && !before.has(v);
   if (on('economy')) loadPrices();
   if (on('leveling')) leveling.start();
   if (on('tools')) tools.open();
   if (on('wealth')) wealth.open();
-  // Wealthy Exile itself, in the browser panel over its pane (signed in on the Deck's browser profile).
-  const we = $('#wealthyexile');
-  if (we && now.has('wealthyexile') && !editing) requestAnimationFrame(() => webpanel.show(we, 'https://wealthyexile.com/'));
-  else if (we) webpanel.hide(we);
   if (on('settings')) settingsView.refresh();
   live.shown(now.has('live'));
-  // The browser view (native, over the page) follows the Web view's pane; never while editing.
-  requestAnimationFrame(() => dockBrowser(now.has('web') && !editing));
+  placeNative();
 }
+
+// The native web views (the Web tab's browser, Wealthy Exile's panel) sit above this page, so they'd cover
+// anything drawn over the panes: they step aside while a layout is edited or a sheet is open (the
+// workspace menu, the keyboard, a picker, a prompt), and come back as they were.
+const SHEETS = '#ws-menu, .kb:not([hidden]), #prompt:not([hidden]), .we-pick, .cf-pick';
+let covered = false;
+function placeNative() {
+  const away = document.body.classList.contains('editing') || covered;
+  const we = $('#wealthyexile');
+  if (we && shownViews.has('wealthyexile') && !away) requestAnimationFrame(() => webpanel.show(we, 'https://wealthyexile.com/'));
+  else if (we) webpanel.hide(we);
+  requestAnimationFrame(() => dockBrowser(shownViews.has('web') && !away));
+}
+new MutationObserver(() => {
+  const now = !!document.querySelector(SHEETS);
+  if (now !== covered) { covered = now; placeNative(); }
+}).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
 
 // The Web tab: DeckPad's browser view docked over #webdock (the screen page around this one places it).
 // It keeps its page while other tabs show; a link opened from any tab (window.open) comes back here.

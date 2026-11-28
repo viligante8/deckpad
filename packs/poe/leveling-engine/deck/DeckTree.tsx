@@ -1,13 +1,13 @@
 // The passive tree on the Deck: exile-leveling's own tree drawing (its data, SVG and delta), comparing the
 // guide's tree with yours. Green: the guide has it and you don't (to take); blue: both; red: you have it and
 // the guide doesn't (to respec). The next points are worked out from where you are, nearest notable first,
-// numbered on the tree. Drag to move, pinch to zoom, tap a node for what it does.
+// numbered on the tree. Drag to move, pinch or + − to zoom, tap a node for what it does; tap a step or a
+// respec chip to see its nodes ringed.
 //
 // Without your tree (no character), each guide tree is compared with the one before it, as exile-leveling does.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import classNames from "classnames";
-import * as d3 from "d3";
 import { TREE_DATA_LOOKUP } from "@el/state/tree";
 import { buildUrlTree, type UrlTree } from "@el/state/tree/url-tree";
 import { buildUrlTreeDelta, calculateBounds, type UrlTreeDelta } from "@el/components/SkillTreeViewer/url-tree-delta";
@@ -130,6 +130,8 @@ export function DeckTree({ guide, mine, compact = false, onFull, pick = null, on
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
+  const [hl, setHl] = useState<Highlight | null>(null);
+  const highlight = (ids: string[], label: string, last?: string) => { setHl({ ids, label, key: Date.now() }); setSel(last ?? null); };
 
   // Decode the links with exile-leveling's own reader.
   useEffect(() => {
@@ -221,7 +223,7 @@ export function DeckTree({ guide, mine, compact = false, onFull, pick = null, on
   return (
     <div className={classNames("dt", { compact })}>
       <div className="dt-view">
-        <TreeCanvas data={data} style={style} delta={delta} numbered={numbered} focus={focusIds} sel={sel} onSel={setSel} />
+        <TreeCanvas data={data} style={style} delta={delta} numbered={numbered} focus={focusIds} sel={sel} onSel={(id) => { setSel(id); if (!id) setHl(null); }} hl={hl} />
         <div className="dt-legend">
           {mineTree && guideTree ? (
             <>
@@ -270,7 +272,8 @@ export function DeckTree({ guide, mine, compact = false, onFull, pick = null, on
             {steps.slice(0, SHOWN).map((s, i) => {
               const n0 = steps.slice(0, i).reduce((a, x) => a + x.ids.length, 0);
               return (
-                <li key={i} onClick={() => setSel(s.ids[s.ids.length - 1])} data-kind={s.kind}>
+                <li key={i} onClick={() => highlight(s.ids, `Points ${n0 + 1}${s.ids.length > 1 ? `–${n0 + s.ids.length}` : ""}: ${s.name}`, s.ids[s.ids.length - 1])} data-kind={s.kind}
+                  aria-current={hl?.ids.join() === s.ids.join() || undefined}>
                   <span className="pts">{n0 + 1}{s.ids.length > 1 ? `–${n0 + s.ids.length}` : ""}</span>
                   <span className="nm">{s.name}{s.mastery ? <small>{s.mastery}</small> : null}</span>
                 </li>
@@ -280,10 +283,10 @@ export function DeckTree({ guide, mine, compact = false, onFull, pick = null, on
             {!steps.length && guideTree && <li className="more">{mainRemoved.length ? "Nothing left to take: respec the red ones." : "You have the whole tree."}</li>}
           </ol>
           {ascAdded.length > 0 && (
-            <div className="dt-asc"><h3>Ascendancy to take</h3>{ascAdded.filter((id) => ["Notable"].includes(data.nodes[id].k)).slice(0, CHIPS).map((id) => <span key={id} onClick={() => setSel(id)}>{data.nodes[id].text}</span>)}</div>
+            <div className="dt-asc"><h3>Ascendancy to take</h3>{ascAdded.filter((id) => ["Notable"].includes(data.nodes[id].k)).slice(0, CHIPS).map((id) => <span key={id} onClick={() => highlight([id], `Ascendancy: ${data.nodes[id].text}`, id)}>{data.nodes[id].text}</span>)}</div>
           )}
           {mainRemoved.length > 0 && (
-            <div className="dt-rm"><h3>To respec</h3>{mainRemoved.filter((id) => ["Notable", "Keystone"].includes(data.nodes[id].k)).slice(0, CHIPS).map((id) => <span key={id} onClick={() => setSel(id)}>{data.nodes[id].text}</span>)}<small>{mainRemoved.length} points in all</small></div>
+            <div className="dt-rm"><h3>To respec</h3>{mainRemoved.filter((id) => ["Notable", "Keystone"].includes(data.nodes[id].k)).slice(0, CHIPS).map((id) => <span key={id} onClick={() => highlight([id], `Respec: ${data.nodes[id].text}`, id)}>{data.nodes[id].text}</span>)}<span className="all" onClick={() => highlight(mainRemoved, `All ${mainRemoved.length} points to respec`)}>Show all {mainRemoved.length}</span></div>
           )}
         </aside>
       )}
@@ -293,59 +296,142 @@ export function DeckTree({ guide, mine, compact = false, onFull, pick = null, on
 
 const isAsc = (data: Loaded, id: string) => data.skillTree.graphs.some((g, i) => i !== data.skillTree.graphIndex && g.nodes[id] !== undefined);
 
-// The drawing: exile-leveling's SVG in a pan/zoom world (d3-zoom, touch included), numbers over the next
-// points, a ring on the tapped node. A tap picks the nearest node within a finger's reach.
-function TreeCanvas({ data, style, delta, numbered, focus, sel, onSel }: {
-  data: Loaded; style: string; delta: UrlTreeDelta; numbered: string[]; focus: string[]; sel: string | null; onSel: (id: string | null) => void;
+// The drawing: exile-leveling's SVG in a pan/zoom world, numbers over the next points, rings on what's
+// highlighted. Pan and zoom are pointer events of our own (d3-zoom's touch and mouse handling got stuck in
+// Game Mode, where touches arrive as mouse events: a drag carried on from its old start, and taps outside the
+// frame stopped landing). One finger or the mouse pans, two pinch, the wheel zooms; + − and fit for Game Mode,
+// which has no pinch. A tap picks the nearest node within a finger's reach.
+const K_MIN = 0.02;
+const K_MAX = 1.2;
+
+export interface Highlight { ids: string[]; label: string; key: number }
+
+function TreeCanvas({ data, style, delta, numbered, focus, sel, onSel, hl }: {
+  data: Loaded; style: string; delta: UrlTreeDelta; numbered: string[]; focus: string[]; sel: string | null; onSel: (id: string | null) => void; hl: Highlight | null;
 }) {
   const viewRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
-  const zoomRef = useRef<d3.ZoomBehavior<HTMLDivElement, unknown> | null>(null);
+  const t = useRef({ k: 0.1, x: 0, y: 0 });
+  const [k, setK] = useState(0.1); // for sizes that stay the same on screen (rings)
   const vb = data.viewBox;
   const focusKey = focus.join(",") + "|" + delta.nodesAdded.length + "|" + delta.nodesActive.length;
 
-  useEffect(() => {
-    const view = viewRef.current;
-    const world = worldRef.current;
-    if (!view || !world) return;
-    const zoom = d3.zoom<HTMLDivElement, unknown>()
-      .scaleExtent([0.02, 1.2])
-      .clickDistance(12)
-      .on("zoom", ({ transform }) => { world.style.transform = `translate(${transform.x}px, ${transform.y}px) scale(${transform.k})`; });
-    d3.select(view).call(zoom).on("dblclick.zoom", null);
-    zoomRef.current = zoom;
-    return () => { d3.select(view).on(".zoom", null); };
-  }, []);
+  const apply = (animate = false) => {
+    const w = worldRef.current;
+    if (!w) return;
+    w.classList.toggle("anim", animate);
+    w.style.transform = `translate(${t.current.x}px, ${t.current.y}px) scale(${t.current.k})`;
+  };
+  const settle = () => setK(t.current.k);
 
-  // Fit what matters: the next points and yours around them, else the whole change.
-  useEffect(() => {
+  // Show tree points (ids) with room around them: as large as fits, between kMin and kMax.
+  const show = (ids: string[], pad: number, kMin: number, kMax: number, animate: boolean) => {
     const view = viewRef.current;
-    const zoom = zoomRef.current;
-    if (!view || !zoom) return;
+    if (!view) return;
     const r = view.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    let b = calculateBounds(delta.nodesActive, delta.nodesAdded, delta.nodesRemoved, data.nodes, vb);
-    if (focus.length) {
-      const ids = focus.filter((id) => data.nodes[id]);
-      const xs = ids.map((id) => data.nodes[id].x), ys = ids.map((id) => data.nodes[id].y);
-      const pad = 900;
-      b = { x: Math.min(...xs) - pad - vb.x, y: Math.min(...ys) - pad - vb.y, width: Math.max(...xs) - Math.min(...xs) + pad * 2, height: Math.max(...ys) - Math.min(...ys) + pad * 2 };
+    let b: { x: number; y: number; width: number; height: number };
+    const nodes = ids.map((id) => data.nodes[id]).filter(Boolean);
+    if (nodes.length) {
+      const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
+      b = { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, width: Math.max(...xs) - Math.min(...xs) + pad * 2, height: Math.max(...ys) - Math.min(...ys) + pad * 2 };
+    } else {
+      const c = calculateBounds(delta.nodesActive, delta.nodesAdded, delta.nodesRemoved, data.nodes, vb);
+      b = { x: c.x + vb.x, y: c.y + vb.y, width: c.width, height: c.height };
     }
-    const k = Math.min(r.width / b.width, r.height / b.height, 0.5);
-    const x = r.width / 2 - (b.x + b.width / 2) * k;
-    const y = r.height / 2 - (b.y + b.height / 2) * k;
-    d3.select(view).call(zoom.transform, new d3.ZoomTransform(k, x, y));
-  }, [focusKey]);
+    const kk = Math.max(kMin, Math.min(r.width / b.width, r.height / b.height, kMax));
+    // world coordinates: the SVG's viewBox starts at vb.x, vb.y
+    t.current = { k: kk, x: r.width / 2 - (b.x - vb.x + b.width / 2) * kk, y: r.height / 2 - (b.y - vb.y + b.height / 2) * kk };
+    apply(animate);
+    settle();
+  };
 
-  const onClick = (e: React.MouseEvent) => {
+  // Fit what matters: the next points and yours around them, else the whole change.
+  const fit = (animate = false) => show(focus, 900, K_MIN, 0.5, animate);
+  useEffect(() => { fit(); }, [focusKey]);
+  useEffect(() => { if (hl?.ids.length) show(hl.ids, 500, 0.12, 0.4, true); }, [hl?.key]);
+
+  const zoomBy = (f: number, cx?: number, cy?: number) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const r = view.getBoundingClientRect();
+    const px = cx ?? r.width / 2, py = cy ?? r.height / 2;
+    const { k: k0, x, y } = t.current;
+    const k1 = Math.max(K_MIN, Math.min(K_MAX, k0 * f));
+    t.current = { k: k1, x: px - (px - x) * (k1 / k0), y: py - (py - y) * (k1 / k0) };
+    apply(cx === undefined);
+    settle();
+  };
+
+  // ---- pointers ----
+  const g = useRef<{ pts: Map<number, { x: number; y: number }>; start: { k: number; x: number; y: number }; at: Map<number, { x: number; y: number }>; moved: boolean } | null>(null);
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = viewRef.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const begin = () => {
+    // a new baseline: from here, with the pointers where they are now
+    const cur = g.current!;
+    cur.start = { ...t.current };
+    cur.at = new Map(cur.pts);
+  };
+  const end = (e: React.PointerEvent) => {
+    const cur = g.current;
+    if (!cur || !cur.pts.has(e.pointerId)) return;
+    cur.pts.delete(e.pointerId);
+    try { viewRef.current?.releasePointerCapture(e.pointerId); } catch { /* already */ }
+    if (cur.pts.size) { begin(); return; }
+    const wasTap = !cur.moved && e.type === "pointerup";
+    g.current = null;
+    settle();
+    if (wasTap) tap(e);
+  };
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button")) return;
+    try { viewRef.current?.setPointerCapture(e.pointerId); } catch { /* a synthetic pointer */ }
+    if (!g.current) g.current = { pts: new Map(), start: { ...t.current }, at: new Map(), moved: false };
+    g.current.pts.set(e.pointerId, local(e));
+    begin();
+    worldRef.current?.classList.remove("anim");
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const cur = g.current;
+    if (!cur || !cur.pts.has(e.pointerId)) return;
+    if (e.pointerType === "mouse" && !(e.buttons & 1)) { end(e); return; } // the release never came
+    cur.pts.set(e.pointerId, local(e));
+    const ids = [...cur.pts.keys()];
+    if (ids.length === 1) {
+      const a = cur.at.get(ids[0])!, p = cur.pts.get(ids[0])!;
+      const dx = p.x - a.x, dy = p.y - a.y;
+      if (!cur.moved && Math.hypot(dx, dy) < 10) return;
+      cur.moved = true;
+      t.current = { k: cur.start.k, x: cur.start.x + dx, y: cur.start.y + dy };
+    } else {
+      const [i, j] = ids;
+      const a1 = cur.at.get(i)!, a2 = cur.at.get(j)!, p1 = cur.pts.get(i)!, p2 = cur.pts.get(j)!;
+      const d0 = Math.hypot(a2.x - a1.x, a2.y - a1.y) || 1;
+      const d1 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      const m0 = { x: (a1.x + a2.x) / 2, y: (a1.y + a2.y) / 2 }, m1 = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+      const k1 = Math.max(K_MIN, Math.min(K_MAX, cur.start.k * (d1 / d0)));
+      cur.moved = true;
+      t.current = { k: k1, x: m1.x - (m0.x - cur.start.x) * (k1 / cur.start.k), y: m1.y - (m0.y - cur.start.y) * (k1 / cur.start.k) };
+    }
+    apply();
+  };
+  const onWheel = (e: React.WheelEvent) => {
+    const p = local(e);
+    zoomBy(Math.exp(-e.deltaY * 0.002), p.x, p.y);
+  };
+
+  const tap = (e: { clientX: number; clientY: number }) => {
     const svg = worldRef.current?.querySelector("svg.dt-base") as SVGSVGElement | null;
     const ctm = svg?.getScreenCTM();
     if (!svg || !ctm) return;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
     let best: string | null = null;
     let bestD = Infinity;
-    const k = d3.zoomTransform(viewRef.current!).k;
-    const reach = 28 / k; // ~28 px of finger, in tree units
+    const reach = 28 / t.current.k; // ~28 px of finger, in tree units
     for (const [id, n] of Object.entries(data.nodes)) {
       const d = Math.hypot(n.x - p.x, n.y - p.y);
       if (d < bestD && n.k !== "Ascendancy_Start") { bestD = d; best = id; }
@@ -354,8 +440,9 @@ function TreeCanvas({ data, style, delta, numbered, focus, sel, onSel }: {
   };
 
   const svgHTML = useMemo(() => data.svg.replace("<svg ", '<svg class="dt-base" '), [data.svg]);
+  const px = (n: number) => n / k; // screen pixels in tree units
   return (
-    <div className="dt-canvas" ref={viewRef} onClick={onClick}>
+    <div className="dt-canvas" ref={viewRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onWheel={onWheel}>
       <div className="dt-world" ref={worldRef}>
         <style dangerouslySetInnerHTML={{ __html: style }} />
         <div id={STYLE_ID} dangerouslySetInnerHTML={{ __html: svgHTML }} />
@@ -370,9 +457,18 @@ function TreeCanvas({ data, style, delta, numbered, focus, sel, onSel }: {
               </g>
             );
           })}
-          {sel && data.nodes[sel] && <circle cx={data.nodes[sel].x} cy={data.nodes[sel].y} r={150} className="sel" />}
+          {hl?.ids.map((id) => data.nodes[id] && (
+            <circle key={`hl${id}`} cx={data.nodes[id].x} cy={data.nodes[id].y} r={Math.max(130, px(26))} strokeWidth={Math.max(24, px(5))} className="hl" />
+          ))}
+          {sel && data.nodes[sel] && <circle cx={data.nodes[sel].x} cy={data.nodes[sel].y} r={Math.max(150, px(32))} strokeWidth={Math.max(30, px(4))} className="sel" />}
         </svg>
       </div>
+      <div className="dt-zoom">
+        <button onClick={() => zoomBy(1.6)} aria-label="Zoom in">+</button>
+        <button onClick={() => zoomBy(1 / 1.6)} aria-label="Zoom out">−</button>
+        <button onClick={() => (hl?.ids.length ? show(hl.ids, 500, 0.12, 0.4, true) : fit(true))} aria-label="Fit">⌖</button>
+      </div>
+      {hl && <div className="dt-hl">{hl.label}</div>}
     </div>
   );
 }

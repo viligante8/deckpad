@@ -299,6 +299,13 @@ companion pushes from the Mac over the cable.
     Any 401 from GGG now drops the token (`GGG.signedOut`), so the Wealth tab asks to sign in again; it keeps showing the
     last snapshots under a "Sign in again" bar rather than hiding them. Before, only the packs' `/ggg/api` path dropped it,
     and snapshots failed every 20 minutes with "not signed in" under a dashboard that still thought it was signed in.
+37. **d3-zoom misbehaves in Game Mode** (touches arrive as mouse events): on the Deck a tree drag carried on from its old
+    start and taps outside the tree frame stopped landing (owner, 2026-11-28). The tree (`DeckTree.tsx`) now pans with its own
+    pointer events: capture released on lift, a move without the button held ends a drag, two pointers pinch, + − ⌖ buttons.
+38. **Native views cover the page's sheets**: the Web tab's browser and Wealthy Exile's panel sit above the pack page, so they
+    hid the workspace menu. `app.js` moves them aside while a sheet is open (`SHEETS`, a MutationObserver) or a layout is edited.
+39. **Hold-to-control after a tap**: views redraw on most taps, so `nav.js` keeps the highlight by what the control is (tag,
+    data attributes, text) and where it was; moves prefer controls in line (same row or column) before diagonal ones.
 
 ## Roadmap (next steps in order)
 

@@ -51,7 +51,13 @@ let blockedUntil = 0;       // pathofexile.com said we're rate limited: no autom
 let onTrade = null;        // (text, label): Awakened PoE Trade's price check for an item (the Item tab)
 const listeners = [];
 
-const MODES = { me: 'Me', guide: 'Guide', both: 'Me in guide' };
+const MODES = { me: 'Me', guide: 'Guide', both: 'Me, guide setup' };
+// What each one is, under the name (the three looked alike).
+const MODE_NOTE = {
+  me: 'Your character from pathofexile.com, with PoB\'s default config',
+  guide: 'The build you follow (Builds… to change it)',
+  both: 'Your character inside the guide\'s PoB file: its config and main skill, so the numbers compare with the guide\'s',
+};
 const slotOf = (mode) => (mode === 'guide' ? 'guide' : 'me');
 const shownSlot = () => slotOf(src.mode);
 const shown = () => sheets[shownSlot()];
@@ -66,7 +72,7 @@ export async function init(el, { variant, changed, trade } = {}) {
   onChange = changed ?? onChange;
   root.innerHTML = `
     <div class="ch-head">
-      <div class="ch-who"><b id="ch-name">Character</b><span id="ch-sub"></span></div>
+      <div class="ch-who"><b id="ch-name">Character</b><span id="ch-sub"></span><span class="ch-what" id="ch-what"></span></div>
       <div class="seg" id="ch-modes"></div>
       <button class="ch-btn" id="ch-refresh" aria-label="Refresh">⟳</button>
       <button class="ch-btn wide" id="ch-pick">Builds…</button>
@@ -400,8 +406,17 @@ function render() {
   const parts = sheet ? [`${asc} ${sheet.level}`] : [];
   if (src.mode === 'both' && build.get()) parts.push(`in ${build.shortTitle(build.get())}`);
   if (sheet && slot === 'me' && sheetAt.me) parts.push(ago(sheetAt.me));
-  $('#ch-sub', root).innerHTML = working ? `<span class="busy">${esc(working)}</span>`
-    : error ? `<span class="err">${esc(error)}</span>` : esc(parts.join(' · '));
+  // What's active in PoB (a loadout, else the tree, skill and item sets when there's a choice): tap for Sets.
+  const sets = sheet?.sets;
+  const on = (l) => l?.find((x) => x.active);
+  const many = (l) => (l?.length ?? 0) > 1;
+  const setLabel = !sets ? '' : on(sets.loadouts) ? `Loadout: ${pob.plain(on(sets.loadouts).title)}`
+    : [many(sets.specs) && on(sets.specs) && `Tree: ${pob.plain(on(sets.specs).title)}`, many(sets.skillSets) && on(sets.skillSets) && `Skills: ${pob.plain(on(sets.skillSets).title)}`,
+      many(sets.itemSets) && on(sets.itemSets) && `Items: ${pob.plain(on(sets.itemSets).title)}`].filter(Boolean).join(' · ');
+  const setChip = setLabel || sets?.loadouts?.length ? `<button class="ch-set" data-v="sets">${esc(setLabel || 'Loadouts')} ▾</button>` : '';
+  $('#ch-sub', root).innerHTML = setChip + (working ? `<span class="busy">${esc(working)}</span>`
+    : error ? `<span class="err">${esc(error)}</span>` : esc(parts.join(' · ')));
+  $('#ch-what', root).textContent = MODE_NOTE[src.mode] ?? '';
   for (const b of root.querySelectorAll('#ch-nav button')) b.setAttribute('aria-selected', String(b.dataset.v === view));
   $('#ch-pick', root).setAttribute('aria-pressed', String(view === 'pick'));
   const body = $('#ch-body', root);
@@ -627,7 +642,11 @@ function notesHTML() {
 function setsHTML() {
   const row = (name, key, list) => list.length ? `<div class="tr-sec"><h3>${name}</h3><div class="chips">${list.map((s) =>
     `<button class="chip btn" data-${key}="${s.id}" aria-pressed="${s.active}">${esc(pob.plain(s.title))}</button>`).join('')}</div></div>` : '';
-  return `<div class="tree">${row('Tree', 'spec', sheet.sets.specs)}${row('Skill set', 'skillset', sheet.sets.skillSets)}${row('Item set', 'itemset', sheet.sets.itemSets)}
+  const loadouts = sheet.sets.loadouts ?? [];
+  const lo = loadouts.length ? `<div class="tr-sec"><h3>Loadouts</h3><div class="chips">${loadouts.map((s) =>
+    `<button class="chip btn" data-loadout="${esc(s.id)}" aria-pressed="${s.active}">${esc(pob.plain(s.title))}</button>`).join('')}</div>
+    <small class="muted">PoB's loadouts: a tree, skill set, item set and config that go together. Or pick each one below.</small></div>` : '';
+  return `<div class="tree">${lo}${row('Tree', 'spec', sheet.sets.specs)}${row('Skill set', 'skillset', sheet.sets.skillSets)}${row('Item set', 'itemset', sheet.sets.itemSets)}
     ${sheet.bandit ? `<div class="tr-sec"><h3>Bandit</h3><div class="chips"><span class="chip">${esc(sheet.bandit)}</span></div></div>` : ''}
     ${sheet.pantheon?.[0] && sheet.pantheon[0] !== 'None' ? `<div class="tr-sec"><h3>Pantheon</h3><div class="chips">${sheet.pantheon.filter((p) => p && p !== 'None').map((p) => `<span class="chip">${esc(p)}</span>`).join('')}</div></div>` : ''}
   </div>`;
@@ -707,6 +726,7 @@ async function onBodyClick(e) {
   if (!b || !root.contains(b)) return;
   const d = b.dataset;
   if (view === 'config' && (d.cfi !== undefined || d.cfsec !== undefined || d.cfclose)) { onConfigTap(d); return; }
+  if (b.classList.contains('ch-set')) { showView('sets'); return; }
   if (d.mode) {
     if (d.mode === src.mode) return;
     src.mode = d.mode;
@@ -727,6 +747,8 @@ async function onBodyClick(e) {
   } else if (d.trade) {
     const it = shown()?.items.find((i) => i.slot === d.trade);
     if (it?.text) onTrade?.(it.text, `${shownSlot() === 'guide' ? 'Guide' : 'Your'} ${it.label ?? it.slot}`);
+  } else if (d.loadout) {
+    select({ loadout: d.loadout });
   } else if (d.spec) {
     select({ spec: Number(d.spec) });
   } else if (d.skillset) {

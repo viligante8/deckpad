@@ -196,6 +196,8 @@ body.editing main > .tab { visibility: hidden; }
 .ch-who span { color: var(--text-2); font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-who .busy { color: var(--caution); }
 .ch-who .err { color: var(--bad); white-space: normal; }
+.ch-who .ch-what { color: var(--text-3); font-size: 14px; }
+.ch-set { margin-right: 10px; min-height: 36px; padding: 0 12px; border-radius: var(--r-tag); border: 1px solid var(--sel); background: transparent; color: var(--sel); font: 600 15px var(--f-ui); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .seg { display: flex; border: 1px solid var(--line-2); border-radius: var(--r-ctl); overflow: hidden; }
 .seg button { border: 0; border-radius: 0; min-height: 60px; padding: 0 18px; font-size: 17px; font-weight: 600; color: var(--text-2); background: var(--panel); }
 .seg button + button { border-left: 1px solid var(--line-2); }

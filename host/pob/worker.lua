@@ -412,7 +412,25 @@ local function sets()
 		local s = b.itemsTab.itemSets[id]
 		itemSets[#itemSets + 1] = { id = id, title = s.title or ("Item set " .. id), active = id == b.itemsTab.activeItemSetId }
 	end
-	return { specs = specs, skillSets = skillSets, itemSets = itemSets }
+	-- PoB's loadouts: a tree, item, skill and config set that belong together (same name, or a {tag} in
+	-- each title), as its Loadouts list offers them; one is active when all four of its sets are.
+	local loadouts = {}
+	local drop = b.controls and b.controls.buildLoadouts
+	if b.SyncLoadouts and b.GetLoadoutByName and drop then
+		pcall(function() b:SyncLoadouts() end)
+		for _, name in ipairs(drop.list or {}) do
+			if type(name) == "string" and not name:find("^%^7%^7") and name ~= "No Loadouts" then
+				local ok, l = pcall(function() return b:GetLoadoutByName(name) end)
+				if ok and l and l.specId then
+					local on = l.specId == b.treeTab.activeSpec and (not l.itemSetId or l.itemSetId == b.itemsTab.activeItemSetId)
+						and (not l.skillSetId or l.skillSetId == b.skillsTab.activeSkillSetId)
+						and (not l.configSetId or not b.configTab.activeConfigSetId or l.configSetId == b.configTab.activeConfigSetId)
+					loadouts[#loadouts + 1] = { id = name, title = name, active = on }
+				end
+			end
+		end
+	end
+	return { specs = specs, skillSets = skillSets, itemSets = itemSets, loadouts = loadouts }
 end
 
 local function stats()
@@ -545,9 +563,14 @@ function handlers.load(req)
 	return sheet()
 end
 
--- Switch what's active: tree, skill set, item set, main skill, character level.
+-- Switch what's active: a loadout, tree, skill set, item set, main skill, character level.
 function handlers.select(req)
 	local b = build()
+	if req.loadout and b.GetLoadoutByName then
+		local l = b:GetLoadoutByName(req.loadout)
+		if not l or not l.specId then fail("no loadout " .. tostring(req.loadout)) end
+		b:SetActiveLoadout(l)
+	end
 	if req.spec then b.treeTab:SetActiveSpec(req.spec) end
 	if req.skillSet then b.skillsTab:SetActiveSkillSet(req.skillSet) end
 	if req.itemSet then b.itemsTab:SetActiveItemSet(req.itemSet) end
