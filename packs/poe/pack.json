@@ -10,6 +10,7 @@
   "tail": [
     "%EXE_DIR%/logs/Client.txt",
     "%EXE_DIR%/logs/LatestClient.txt",
+    "%EXE_DIR%/../../../Cache/Logs/Client.txt",
     "~/Library/Application Support/Path of Exile/Cache/Logs/Client.txt",
     "~/Library/Caches/com.GGG.PathOfExile/Logs/Client.txt"
   ],

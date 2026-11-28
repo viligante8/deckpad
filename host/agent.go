@@ -433,19 +433,24 @@ func detect(specs []WatchSpec) map[string]Running {
 
 var envVar = regexp.MustCompile(`%([A-Za-z_]+)%`)
 
-// resolveTail picks the first candidate path that exists. %EXE_DIR% is the game's folder,
+// resolveTail picks, of the candidate paths that exist, the one written most recently: the running
+// game's own log, not an old one another build of the game left (the Mac's Steam build and standalone
+// write to different places). Ties go to the earlier candidate. %EXE_DIR% is the game's folder,
 // %HOME% the user's home; any other %NAME% is an environment variable. ~/ is home too.
 func resolveTail(candidates []string, exe string) string {
+	best := ""
+	var bestTime time.Time
 	for _, c := range candidates {
 		p, ok := expandPath(c, exe)
 		if !ok {
 			continue
 		}
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p
+		p = filepath.Clean(p)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && (best == "" || st.ModTime().After(bestTime)) {
+			best, bestTime = p, st.ModTime()
 		}
 	}
-	return ""
+	return best
 }
 
 // expandPath fills in %EXE_DIR%, %HOME%, ~/ and %ENV% variables; ok is false when one is missing.
