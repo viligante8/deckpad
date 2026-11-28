@@ -48,7 +48,8 @@ export function open(v = view) {
 
 // The Tools tab went out of sight: the lab's panel goes too (it keeps its page for next time).
 export function close() {
-  webpanel.hide();
+  const el = root && $('.tl-panel', root);
+  if (el) webpanel.hide(el);
 }
 
 function render() {

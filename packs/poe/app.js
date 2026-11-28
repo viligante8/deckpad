@@ -6,6 +6,7 @@ import * as maps from './maps.js';
 import * as mapinfo from './mapinfo.js';
 import * as tools from './tools.js';
 import * as wealth from './wealth.js';
+import * as webpanel from './webpanel.js';
 import * as live from './live.js';
 import * as workspaces from './workspaces.js';
 import * as settingsView from './settings.js';
@@ -58,6 +59,10 @@ function viewsChanged(now, before) {
   if (on('tools')) tools.open();
   if (!now.has('tools') || editing) tools.close();
   if (on('wealth')) wealth.open();
+  // Wealthy Exile itself, in the browser panel over its pane (signed in on the Deck's browser profile).
+  const we = $('#wealthyexile');
+  if (we && now.has('wealthyexile') && !editing) requestAnimationFrame(() => webpanel.show(we, 'https://wealthyexile.com/'));
+  else if (we) webpanel.hide(we);
   if (on('settings')) settingsView.refresh();
   live.shown(now.has('live'));
   // The browser view (native, over the page) follows the Web view's pane; never while editing.

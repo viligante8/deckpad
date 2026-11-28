@@ -36,10 +36,17 @@ export const VIEWS = {
   leveling: { title: 'Leveling', icon: 'path', min: [560, 420] },
   tools: { title: 'Lookup tools', icon: 'book-open-text', min: [520, 400] },
   web: { title: 'Web', icon: 'globe', min: [520, 360] },
+  wealthyexile: { title: 'Wealthy Exile', icon: 'coins', min: [700, 480] },
 };
 
 // Where a view goes when something asks for it and the workspace on screen doesn't have it.
-const HOME = { item: 'trade', live: 'trade', session: 'mapping', economy: 'stash', wealth: 'stash', character: 'build', leveling: 'leveling', tools: 'lookup', web: 'lookup' };
+const HOME = { item: 'trade', live: 'trade', session: 'mapping', economy: 'stash', wealth: 'stash', character: 'build', leveling: 'leveling', tools: 'lookup', web: 'lookup', wealthyexile: 'wealthyexile' };
+
+// Workspaces added after layouts were first saved: each comes once (state.added), for packs that have
+// its view; removing it afterwards sticks.
+const ADDED = [
+  { id: 'wealthyexile', name: 'Wealthy Exile', icon: 'coins', auto: [], root: { view: 'wealthyexile' } },
+];
 
 export const KINDS = [['campaign', 'Campaign'], ['town', 'Town'], ['hideout', 'Hideout'], ['map', 'Map']];
 
@@ -167,6 +174,12 @@ export async function init({ variant, main: m, rail: r, changed, toast }) {
 // A pack without one of the views (PoE 2 has no stash value): its panes get another view.
 function sanitize() {
   const have = new Set([...main.querySelectorAll(':scope > .tab')].map((x) => x.dataset.tab));
+  state.added ??= [];
+  for (const w of ADDED) {
+    if (state.added.includes(w.id) || !viewsOf(w.root).every((v) => have.has(v))) continue;
+    state.added.push(w.id);
+    if (!state.workspaces.some((x) => x.id === w.id)) state.workspaces.push(structuredClone(w));
+  }
   for (const w of state.workspaces) {
     const fix = (node) => {
       if (node.view && !have.has(node.view)) node.view = Object.keys(VIEWS).find((v) => have.has(v) && !viewsOf(w.root).includes(v)) ?? 'session';

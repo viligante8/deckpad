@@ -475,6 +475,12 @@ crafting hints.
   yet verified end to end.**
 - **Pages inside a tab** (`webpanel.js`, `screen.qml`'s `panelView`, a second view on the same profile with Back/↻/⌂):
   Tools → Lab shows poelab.com right there. Verified on the Deck.
+- **Wealthy Exile in its own workspace** (2026-11-28, owner: "rather than reinvent wealthy exile… nesting it"; a native tracker
+  only if it's as good as WE or better: WE prices in the background on its server, syncs faster, and has nicer graphs). The rail's
+  last workspace is wealthyexile.com in the browser panel (`ADDED` in `workspaces.js` adds it once to saved layouts; removing it
+  sticks); the panel's bar got 📋 Paste for GGG's sign-in. On the Deck at 1168 px WE shows its desktop layout, ad columns included
+  (they show "Ad blocked"; WE premium removes them). Verified on the Deck: signed in, synced. The Stash workspace (our own
+  tracker) stays for now.
 
 **Workspaces, the new look, Settings, hold-to-control (2026-11-28)**, owner: "custom configurations of different views",
 a look that's not "AI-rehashed", "a settings screen", and thumbs on the sticks: "an override key that, when held, allows the dpad

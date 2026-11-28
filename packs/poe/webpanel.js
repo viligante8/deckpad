@@ -4,7 +4,7 @@
 // finds it where you left it. (The Web tab has its own view: app.js's dockBrowser.)
 //
 //   webpanel.show(el, 'https://www.poelab.com/')   over el, with that page (only a new address reloads)
-//   webpanel.hide()
+//   webpanel.hide()     webpanel.hide(el): only if el's panel is the one showing
 
 let current = null; // {el, url}
 const observer = new ResizeObserver(() => send());
@@ -26,8 +26,8 @@ export function show(el, url) {
   requestAnimationFrame(send);
 }
 
-export function hide() {
-  if (!current) return;
+export function hide(el) {
+  if (!current || (el && current.el !== el)) return;
   observer.unobserve(current.el);
   current = null;
   send();

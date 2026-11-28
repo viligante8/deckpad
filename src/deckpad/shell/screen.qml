@@ -123,10 +123,11 @@ Window {
                 BarButton { label: "‹  Back"; height: 44; active: panelView.canGoBack; onTapped: panelView.goBack() }
                 BarButton { label: "↻"; height: 44; onTapped: panelView.reload() }
                 BarButton { label: "⌂"; height: 44; onTapped: panelView.url = win.panelUrl }
+                BarButton { label: "📋  Paste"; height: 44; onTapped: win.pasteFromHub(panelView) }
             }
             Text {
                 anchors { verticalCenter: parent.verticalCenter; left: panelButtons.right; right: parent.right; leftMargin: 14; rightMargin: 14 }
-                text: panelView.loading ? "Loading…  " + panelView.url : panelView.title
+                text: pasteNote.text !== "" ? pasteNote.text : panelView.loading ? "Loading…  " + panelView.url : panelView.title
                 color: "#c9c9c9"; font.pixelSize: 18; elide: Text.ElideRight
             }
         }
@@ -222,7 +223,7 @@ Window {
                 BarButton { label: "‹  Back"; active: browser.canGoBack; onTapped: browser.goBack() }
                 BarButton { label: "↻"; onTapped: browser.reload() }
                 BarButton { label: "★  Sites"; visible: win.sites !== ""; onTapped: browser.url = win.sites }
-                BarButton { label: "📋  Paste"; visible: win.sites !== ""; onTapped: win.pasteFromHub() }
+                BarButton { label: "📋  Paste"; visible: win.sites !== ""; onTapped: win.pasteFromHub(browser) }
             }
             Text {
                 anchors { verticalCenter: parent.verticalCenter; left: barButtons.right; right: parent.right; leftMargin: 16; rightMargin: 16 }
@@ -293,7 +294,7 @@ Window {
         t.dispatchEvent(new Event('change', { bubbles: true }));
         return true;
     })"
-    function pasteFromHub() {
+    function pasteFromHub(view) {
         const x = new XMLHttpRequest()
         x.open("POST", win.hub + "/deck/clipboard")
         x.onreadystatechange = () => {
@@ -302,7 +303,7 @@ Window {
             try { r = JSON.parse(x.responseText) } catch (e) {}
             if (x.status !== 200) { note(r.error || "The Mac isn't reachable over the cable"); return }
             if (!r.text) { note("The clipboard on " + r.host + " is empty: copy the password first"); return }
-            browser.runJavaScript(insertText + "(" + JSON.stringify(r.text) + ")", WebEngineScript.ApplicationWorld,
+            view.runJavaScript(insertText + "(" + JSON.stringify(r.text) + ")", WebEngineScript.ApplicationWorld,
                 (ok) => note(ok ? "Pasted from " + r.host : "Tap a text field first, then Paste"))
         }
         x.send()
