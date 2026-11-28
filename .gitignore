@@ -12,3 +12,5 @@ deckpad-*.json
 /packs/poe/leveling-engine/.cache/
 /host/wealth/target/
 /host/host
+/packs/poe/poere/
+/packs/poe2/poere/

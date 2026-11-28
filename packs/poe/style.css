@@ -378,6 +378,29 @@ button.primary { background: var(--gold); border-color: var(--gold); color: var(
 
 /* tools (tools.js) */
 .tl-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.tl-body[hidden] { display: none; }
+/* Tools → Regex: the shelf over poe.re's own app */
+.rx-shelf { flex: none; display: flex; flex-direction: column; gap: 8px; }
+.rx-row { display: flex; align-items: stretch; gap: 6px; flex-wrap: wrap; min-height: 56px; }
+.rx-slot-wrap { display: flex; gap: 2px; }
+.rx-slot { min-width: 120px; min-height: 56px; padding: 4px 14px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; border-radius: var(--r-ctl); border: 1px solid var(--sel); background: var(--panel-2); color: var(--ink); }
+.rx-slot b { font: 600 var(--t-s)/1.1 var(--f-ui); }
+.rx-slot small { color: var(--text-3); font-size: 13px; }
+.rx-slot[data-replace] { border-color: var(--caution); border-style: dashed; }
+.rx-mini { min-width: 48px; min-height: 56px; border-radius: var(--r-ctl); border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text-2); font-size: 18px; }
+.rx-mini.x { color: var(--bad); }
+.rx-edit { margin-left: auto; min-height: 56px; }
+.rx-empty { align-self: center; font-size: var(--t-xs); }
+.rx-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 10px; border: 1px solid var(--sel); border-radius: var(--r-ctl); background: var(--panel); }
+.rx-offer-text { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 2px; }
+.rx-offer-text small { color: var(--text-3); font-size: 13px; }
+.rx-offer-text code { font: 14px ui-monospace, Menlo, monospace; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rx-offer-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.rx-offer-acts .chip { min-height: 52px; }
+.rx-hint { width: 100%; color: var(--caution); font-size: 13px; }
+.rx-app { flex: 1; min-height: 0; display: flex; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; background: #fff; }
+.rx-app .item-empty { background: var(--panel); }
+.rx-frame { flex: 1; border: 0; width: 100%; height: 100%; }
 .tl-panel { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: var(--r-ctl); color: var(--text-3); background: var(--panel); }
 .we-tab { padding: 0; }
 .lb { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }

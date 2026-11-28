@@ -1,4 +1,4 @@
-// Touch helpers for Awakened PoE Trade's UI on the Deck, which has no keyboard and turns touches into
+// Touch helpers for the frames' UIs on the Deck (Awakened PoE Trade, poe.re), which has no keyboard and turns touches into
 // mouse events (so a finger drag doesn't scroll by itself):
 //  - a number pad for APT's number fields (filter min/max, item level…): it writes through the field's own
 //    input events, so APT's v-model logic runs as if typed
@@ -25,14 +25,21 @@ pad.innerHTML = `
 document.body.append(pad);
 
 let field = null;  // the APT input being edited
+
+// A field's value through the browser's own setter, then its input event: Vue (APT) and React (poe.re)
+// both see it as typed. (React keeps its own copy of the value, so setting .value directly goes unseen.)
+function setValue(f, v) {
+  const proto = f instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(f, v);
+  f.dispatchEvent(new Event('input', { bubbles: true }));
+}
 let text = '';     // what's typed so far
 
 function setText(t) {
   text = t;
   pad.querySelector('.np-value b').textContent = text === '' ? '–' : text;
   if (!field) return;
-  field.value = text;
-  field.dispatchEvent(new Event('input', { bubbles: true }));
+  setValue(field, text);
 }
 
 function open(input) {
@@ -105,7 +112,7 @@ document.addEventListener('focusin', async (e) => {
   if (!isText(t) || !kb || typing === t || t.readOnly || t.disabled) return;
   typing = t;
   t.inputMode = 'none';
-  const write = (v) => { t.value = v; t.dispatchEvent(new Event('input', { bubbles: true })); };
+  const write = (v) => setValue(t, v);
   const label = t.placeholder || t.closest('label, div')?.querySelector('div, span')?.textContent?.trim() || 'Text';
   const v = await kb({ title: label.slice(0, 60), value: t.value, live: write });
   if (v !== null) write(v);

@@ -8,18 +8,20 @@
 //   Jewels    copy a timeless jewel: what it turns each notable into, socket by socket (Exile-UI's seed explorer)
 //   Search    search strings (Exile-UI's, and yours): tap one and the PC pastes it into the game's search
 //   Lab       the day's labyrinth layouts, poelab's daily notes images (lab.js)
+//   Regex     poe.re's own app and a short shelf of your regexes, a tap to paste one into the game (regex.js)
 //   Sites     the Deck's browser view on the hub's Sites page: the packs' bookmarks (pack.json)
 
 import { deck } from '/sdk/deckpad.js';
 import { keyboard } from './keyboard.js';
 import { EUI, PACK } from './shared.js';
 import * as lab from './lab.js';
+import * as regex from './regex.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const title = (s) => String(s).replace(/\b\w/g, (c) => c.toUpperCase());
 const WIKI = PACK.wiki ?? 'https://www.poewiki.net';   // PoE 2: poe2wiki.net (same MediaWiki API)
-const VIEWS = PACK.tools ?? ['Wiki', 'Betrayal', 'Jewels', 'Search', 'Lab'];
+const VIEWS = PACK.tools ?? ['Wiki', 'Betrayal', 'Jewels', 'Search', 'Regex', 'Lab'];
 
 let root = null;
 let game = 'poe1';
@@ -35,7 +37,9 @@ export function init(el, { variant, toast, ctx }) {
   note = toast ?? note;
   context = ctx ?? context;
   root.innerHTML = `<nav class="ch-nav" id="tl-nav">${VIEWS.map((v) => `<button data-v="${v.toLowerCase()}">${v}</button>`).join('')}<button data-act="sites">Sites</button></nav>
-    <div class="tl-body" id="tl-body"></div>`;
+    <div class="tl-body" id="tl-body"></div>
+    <div class="tl-body rx" id="tl-regex" hidden></div>`;
+  regex.init({ variant, toast });
   root.addEventListener('click', onClick);
   render();
   deck.store.get(`wiki-recent-${game}`).then((r) => { recent ??= r ?? []; if (view === 'wiki' && !wResults && !wPage) render(); }, () => {});
@@ -51,6 +55,10 @@ function render() {
   for (const b of root.querySelectorAll('#tl-nav button')) b.setAttribute('aria-selected', String(b.dataset.v === view));
   const body = $('#tl-body', root);
   body.dataset.view = view;
+  // The Regex view keeps a frame (poe.re where you left it): its own box, shown or hidden, never redrawn.
+  body.hidden = view === 'regex';
+  $('#tl-regex', root).hidden = view !== 'regex';
+  if (view === 'regex') { regex.render($('#tl-regex', root)); return; }
   ({ wiki: renderWiki, betrayal: renderBetrayal, jewels: renderJewels, search: renderSearch, lab: renderLab })[view](body);
 }
 

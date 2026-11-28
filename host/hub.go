@@ -531,6 +531,7 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("GET /packs/{id}/{path...}", h.packFile)
 	mux.HandleFunc("GET /sites", h.sites)
 	mux.HandleFunc("GET /ninja/{path...}", h.ninjaRoute)
+	mux.HandleFunc("GET /poere-data/{path...}", h.poereData)
 	mux.HandleFunc("GET /internal/poe", h.poeInternal)
 	mux.HandleFunc("POST /internal/poe", h.poeInternal)
 	mux.HandleFunc("POST /deck/clipboard", h.deckClipboard)
@@ -640,7 +641,32 @@ func (h *Hub) packFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	http.ServeFile(w, r, full)
+	http.ServeFile(w, r, appFallback(filepath.Clean(p.Dir), full))
+}
+
+// appFallback: a page address inside a single-page app in a pack's subfolder (poe.re's /poere/maps) is
+// no file, or a folder of its data named like the page: the app's index.html answers it, nearest first.
+// Files (anything with an extension) and the pack's own root are served as they are.
+func appFallback(root, full string) string {
+	if filepath.Ext(full) != "" {
+		return full
+	}
+	if st, err := os.Stat(full); err == nil && !st.IsDir() {
+		return full
+	} else if err == nil && fileExists(filepath.Join(full, "index.html")) {
+		return full
+	}
+	for d := filepath.Dir(full); strings.HasPrefix(d, root+string(filepath.Separator)); d = filepath.Dir(d) {
+		if fileExists(filepath.Join(d, "index.html")) {
+			return filepath.Join(d, "index.html")
+		}
+	}
+	return full
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
 }
 
 func (h *Hub) listPacks(w http.ResponseWriter, r *http.Request) {
