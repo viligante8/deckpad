@@ -321,6 +321,11 @@ button.primary { background: var(--gold); border-color: var(--gold); color: var(
 .kb-sugg button { min-width: 0; padding: 0 16px; font-size: 19px; font-weight: 600; color: var(--gold); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
 .kb-sugg button small { color: var(--text-3); font-size: 17px; font-weight: 600; font-variant-caps: all-small-caps; letter-spacing: .04em; }
 .kb-sugg .muted { grid-column: 1 / -1; align-self: center; padding-left: 6px; }
+.kb-note { margin-left: auto; color: var(--text-3); font-size: 16px; }
+.kb-sugg.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 64px; min-height: 208px; }
+.kb-sugg.wide button { font-size: 16px; font-weight: 600; white-space: normal; line-height: 1.2; }
+.kb-sugg.wide button > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kb-sugg.wide button small { font-size: 13px; }
 .kb-keys { display: flex; flex-direction: column; gap: 6px; }
 .kb-row { display: flex; gap: 6px; justify-content: center; }
 .kb-row button { width: 92px; height: 64px; font-size: 24px; }
@@ -411,19 +416,27 @@ button.primary { background: var(--gold); border-color: var(--gold); color: var(
 .rg-result .chip[disabled] { opacity: .4; }
 .rg-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .rg-wait { margin: auto; }
-.rg-search { display: flex; gap: 6px; }
+.rg-search { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .rg-search .chip { min-height: 52px; }
-.rg-q { flex: 1; text-align: left; padding: 0 14px; color: var(--text-2); }
-.rg-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
-.rg-row { flex: none; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--panel-2); color: var(--ink); text-align: left; font: 500 15px/1.25 var(--f-text); }
+.rg-q { flex: 1 1 220px; text-align: left; padding: 0 14px; color: var(--text-2); }
+.rg-list { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); grid-auto-rows: 56px; gap: 6px; align-content: start; overflow: hidden; }
+.rg-list > .muted { grid-column: 1 / -1; }
+.rg-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.rg-search .rg-chips { flex: 0 1 auto; }
+.rg-chips .chip { min-height: 48px; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; }
+.rg-chips .chip small { color: var(--text-3); font-size: 13px; }
+.rg-chips .chip[aria-pressed=true] small { color: inherit; }
+.rg-chips .chip[disabled] { opacity: .35; }
+.rg-row { flex: none; display: flex; align-items: center; gap: 10px; height: 56px; min-width: 0; overflow: hidden; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--panel-2); color: var(--ink); text-align: left; font: 500 15px/1.25 var(--f-text); }
 .rg-row[aria-pressed=true] { border-color: var(--sel); background: color-mix(in srgb, var(--sel) 12%, var(--panel-2)); }
 .rg-row[data-key=badIds][aria-pressed=true] { border-color: var(--alert); background: color-mix(in srgb, var(--alert) 12%, var(--panel-2)); }
-.rg-row[data-scary="1"] .rg-name { color: #f0c27a; }
-.rg-row[data-scary="2"] .rg-name, .rg-row[data-scary="3"] .rg-name { color: #ff8a7a; }
+.rg-row[data-danger=hard] .rg-name { color: #f0c27a; }
+.rg-row[data-danger=deadly] .rg-name { color: #ff8a7a; }
+.rg-row[data-danger=nm] .rg-name { color: var(--target); }
 .rg-row[data-out] { opacity: .45; }
 .rg-mark { flex: none; width: 22px; text-align: center; font-weight: 700; color: var(--sel); }
 .rg-row[data-key=badIds] .rg-mark { color: var(--alert); }
-.rg-name { flex: 1; min-width: 0; }
+.rg-name { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rg-name small, .rg-also { color: var(--text-3); font-size: 12.5px; }
 .rg-pager { flex: none; }
 .rg-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 8px 18px; align-content: start; overflow: hidden; }

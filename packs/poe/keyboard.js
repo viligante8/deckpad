@@ -7,8 +7,10 @@
 // Options:
 //   suggest(text)  async, returns up to ~6 suggestions for what's typed so far (also called with '' when
 //                  the keyboard opens, for recent or likely entries): strings, or {label, value, hint}.
-//                  Tapping one finishes with its value.
+//                  Tapping one finishes with its value (any value: a search can finish with what it picked).
+//                  It can also return {items, note}: the note (say, "23 match") shows next to what's typed.
 //   live(text)     called on every key, for a field that should follow the typing (APT's own filters)
+//   wide           suggestions in two wider columns, two lines each (long names: map mods, flask mods)
 
 const ROWS = [
   '1234567890'.split(''),
@@ -25,7 +27,7 @@ function build() {
   el.className = 'kb';
   el.hidden = true;
   el.innerHTML = `<div class="kb-box">
-    <div class="kb-head"><span class="kb-title"></span><b class="kb-value"></b></div>
+    <div class="kb-head"><span class="kb-title"></span><b class="kb-value"></b><span class="kb-note"></span></div>
     <div class="kb-sugg"></div>
     <div class="kb-keys">${ROWS.map((r) => `<div class="kb-row">${r.map((k) => `<button data-k="${k}" class="${k.length > 1 ? 'wide' : ''}">${k === 'space' ? 'Space' : k}</button>`).join('')}</div>`).join('')}</div>
     <div class="kb-actions"><button data-a="cancel">Cancel</button><button data-a="clear">Clear</button><button data-a="ok" class="primary">Done</button></div>
@@ -36,7 +38,7 @@ function build() {
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const norm = (s) => (typeof s === 'string' ? { label: s, value: s } : { label: s.label ?? s.value, value: s.value ?? s.label, hint: s.hint });
 
-export function keyboard({ title = '', value = '', suggest = null, live = null } = {}) {
+export function keyboard({ title = '', value = '', suggest = null, live = null, wide = false } = {}) {
   if (!el) build();
   let text = value;
   let shift = false;
@@ -45,9 +47,11 @@ export function keyboard({ title = '', value = '', suggest = null, live = null }
   let timer = 0;
   const box = el.querySelector('.kb-sugg');
   box.hidden = !suggest;
+  box.classList.toggle('wide', !!wide);
+  el.querySelector('.kb-note').textContent = '';
   const paintSugg = () => {
     box.innerHTML = list.length
-      ? list.map((s, i) => `<button data-s="${i}">${esc(s.label)}${s.hint ? `<small>${esc(s.hint)}</small>` : ''}</button>`).join('')
+      ? list.map((s, i) => `<button data-s="${i}"><span>${esc(s.label)}</span>${s.hint ? `<small>${esc(s.hint)}</small>` : ''}</button>`).join('')
       : `<span class="muted">${text ? 'No suggestions' : 'Start typing'}</span>`;
   };
   const ask = () => {
@@ -58,7 +62,12 @@ export function keyboard({ title = '', value = '', suggest = null, live = null }
     timer = setTimeout(async () => {
       try {
         const r = await suggest(q.trim());
-        if (n === asked && !el.hidden) { list = (r ?? []).slice(0, 6).map(norm); paintSugg(); }
+        if (n === asked && !el.hidden) {
+          const items = Array.isArray(r) ? r : r?.items ?? [];
+          el.querySelector('.kb-note').textContent = Array.isArray(r) ? '' : r?.note ?? '';
+          list = items.slice(0, 6).map(norm);
+          paintSugg();
+        }
       } catch { /* keep the last list */ }
     }, q ? 160 : 0);
   };
@@ -87,7 +96,12 @@ export function keyboard({ title = '', value = '', suggest = null, live = null }
       if (!b) return;
       const { k, a, s } = b.dataset;
       const before = text;
-      if (s !== undefined) { const v = list[Number(s)]?.value ?? ''; live?.(v); finish(v); return; }
+      if (s !== undefined) {
+        const v = list[Number(s)]?.value ?? '';
+        if (typeof v === 'string') live?.(v); // a suggestion that's a pick, not text, leaves the field as typed
+        finish(v);
+        return;
+      }
       if (k === '⇧') shift = !shift;
       else if (k === '⌫') text = text.slice(0, -1);
       else if (k === 'space') text += ' ';
