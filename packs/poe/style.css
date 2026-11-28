@@ -122,6 +122,9 @@ main { flex: 1; min-width: 0; position: relative; }
 .ch-nav button { flex: 1; min-height: 54px; font-size: 17px; font-weight: 600; color: var(--text-2); }
 .ch-nav button[aria-selected=true] { background: var(--panel-2); border-color: var(--gold); color: var(--gold); }
 .ch-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; position: relative; }
+.ch-body[hidden], .ch-treebox[hidden] { display: none; }
+.ch-treebox { flex: 1; min-height: 0; display: flex; }
+.ch-treebox iframe { flex: 1; border: 0; width: 100%; height: 100%; background: transparent; }
 
 .ch-warn { padding: 8px 14px; border: 1px solid var(--bad); border-radius: 10px; font-size: 15px; color: #ffd9d2; }
 .stats { flex: 1; min-height: 0; column-count: 3; column-gap: 14px; column-fill: balance; }

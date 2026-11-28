@@ -3,8 +3,9 @@
 
 const packId = location.pathname.split('/')[2];
 
-export async function call(cmd, fields = {}, game = 'poe1') {
-  const r = await fetch(`/api/packs/${packId}/pob/${cmd}?game=${game}`, {
+// slot: "me" (your character, the default) or "guide" (the build you follow): two PoB workers, both kept.
+export async function call(cmd, fields = {}, game = 'poe1', slot = 'me') {
+  const r = await fetch(`/api/packs/${packId}/pob/${cmd}?game=${game}&slot=${slot}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields),
   });
   const data = await r.json().catch(() => ({ error: r.statusText }));

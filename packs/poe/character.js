@@ -5,6 +5,10 @@
 //   Me in guide   your character imported into the guide (PoB's import into a build), so it keeps the
 //                 guide's configuration (enemy, charges, buffs): its numbers compare with the guide's
 //
+// The hub keeps two Path of Building workers, so both stay loaded at once: "me" holds your character (Me,
+// or Me in guide), "guide" the guide. Switching between them is instant, copied items (the Item tab)
+// always compare against you, and the Tree view compares the guide's tree with yours.
+//
 // PoE 2: pathofexile.com shows PoE 2 characters only through GGG's OAuth API (PoB PoE2 signs in with its own
 // app), so "Me" is a PoB file you mark as yours: import your character in PoB PoE2 on the PC and save, and
 // it's loaded again when the file changes. "Me in guide" needs the account import, so it's PoE 1 only.
@@ -28,13 +32,14 @@ const LEVEL_FULL = 120_000;        // a level up re-imports the tree too, at mos
 
 let game = 'poe1';
 let root = null;
-let src = { mode: null, account: null, character: null, meFile: null }; // the build itself is build.get(); meFile: PoE 2's "Me"
+// mode: what's shown (me, guide, both); meKind: what the "me" worker holds (me or both).
+let src = { mode: null, meKind: 'me', account: null, character: null, meFile: null, meAt: 0 };
 let meStamp = null;        // PoE 2: the "Me" file's mtime when it was loaded
-let sheet = null;
-let sheetAt = 0;
-let view = 'stats';
-let busy = null;           // what's being done, shown in the header
+const sheets = { me: null, guide: null };
+const sheetAt = { me: 0, guide: 0 };
+const busy = { me: null, guide: null }; // what's being done, shown in the header
 let error = null;
+let view = 'stats';
 let gearSel = null;        // the slot whose tooltip shows
 let page = { notes: 0, skills: 0, chars: 0, files: 0 };
 let chars = null;          // the account's characters
@@ -42,8 +47,13 @@ let files = null;          // PoB builds on the PC
 let folder = null;         // the picker's folder
 let logCharacter = null;   // from the game's log
 let onChange = () => {};
+const listeners = [];
 
 const MODES = { me: 'Me', guide: 'Guide', both: 'Me in guide' };
+const slotOf = (mode) => (mode === 'guide' ? 'guide' : 'me');
+const shownSlot = () => slotOf(src.mode);
+const shown = () => sheets[shownSlot()];
+const anyBusy = () => busy[shownSlot()] ?? busy.me ?? busy.guide;
 
 // ---- start ---------------------------------------------------------------------------------------
 
@@ -61,48 +71,57 @@ export async function init(el, { variant, changed } = {}) {
     <nav class="ch-nav" id="ch-nav">
       ${['stats', 'skills', 'gear', 'tree', 'notes', 'sets'].map((v) => `<button data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}
     </nav>
-    <div class="ch-body" id="ch-body"></div>`;
-  for (const b of root.querySelectorAll('#ch-nav button')) deck.onTap(b, () => { view = b.dataset.v; render(); });
-  deck.onTap($('#ch-refresh', root), () => refresh(true));
+    <div class="ch-body" id="ch-body"></div>
+    <div class="ch-treebox" id="ch-treebox" hidden></div>`;
+  for (const b of root.querySelectorAll('#ch-nav button')) deck.onTap(b, () => showView(b.dataset.v));
+  deck.onTap($('#ch-refresh', root), () => (shownSlot() === 'guide' ? loadGuide() : loadMe(true)));
   deck.onTap($('#ch-pick', root), () => { view = view === 'pick' ? 'stats' : 'pick'; render(); if (view === 'pick') loadPicker(); });
   root.addEventListener('click', onBodyClick);
+  window.addEventListener('message', onTreeMessage);
 
   src = { ...src, ...((await deck.store.get(`pob-source-${game}`)) ?? {}) };
   delete src.build; // now build.js
+  if (!src.meKind) src.meKind = src.mode === 'both' ? 'both' : 'me';
   src.account ??= await deck.store.get(`account-${game}`);
-  // The build changed (here, in the Leveling tab, from a copied link): show it where it's used.
+  const canMe = () => (game === 'poe2' ? !!src.meFile : !!src.account);
+  // The build changed (here, in the Leveling tab, from a copied link): load it, and you into it.
   build.on(() => {
     if (!src.mode) src.mode = 'guide';
     if (view === 'pick') view = 'stats';
-    if (src.mode === 'me') render(); // your character alone doesn't use the build
-    else refresh(true);
+    loadGuide();
+    if (src.meKind === 'both' && canMe()) loadMe(false);
   });
   if (location.hash === '#character/pick') { view = 'pick'; loadPicker(); } // for building and testing
+  if (!src.mode) src.mode = canMe() ? 'me' : build.get() ? 'guide' : null;
   render();
-  // The hub's PoB has the last build loaded (it reloads it after a restart): show it right away.
-  try {
-    if (src.mode) {
-      setSheet(await pob.call('sheet', {}, game), src.at ?? 0);
-      if (src.mode !== 'guide' && Date.now() - (src.at ?? 0) > REFRESH_AFTER) refresh(false);
-    } else if (src.account && game !== 'poe2') {
-      src.mode = 'me';
-      refresh(false);
-    } else {
-      view = 'pick';
-      render();
-      loadPicker();
-    }
-  } catch (e) {
-    error = e.message;
-    render();
+  // Each worker has its last build back (it reloads it after a restart): show them right away.
+  const [me, guide] = await Promise.allSettled([pob.call('sheet', {}, game, 'me'), pob.call('sheet', {}, game, 'guide')]);
+  if (guide.status === 'fulfilled' && build.get() && guide.value.name === build.shortTitle(build.get())) setSheet('guide', guide.value, 0);
+  else if (build.get()) loadGuide();
+  if (canMe()) {
+    // An older hub kept one worker: its build may be the guide, not you (meAt says when you were loaded).
+    if (me.status === 'fulfilled' && src.meAt && me.value.name !== build.shortTitle(build.get() ?? {})) {
+      setSheet('me', me.value, src.meAt);
+      if (Date.now() - src.meAt > REFRESH_AFTER) loadMe(false);
+    } else loadMe(false);
   }
+  if (!src.mode) { view = 'pick'; render(); loadPicker(); }
 }
 
-export function hasSheet() { return !!sheet; }
+function showView(v) {
+  view = v;
+  render();
+}
+
+export function hasSheet() { return !!(sheets.me ?? sheets.guide); }
+
+// Your character's sheet and the guide's, for other tabs (null until loaded); on() hears every new one.
+export const sheetOf = (slot) => sheets[slot];
+export function on(fn) { listeners.push(fn); }
 
 // The main skill's gem, for the wiki.
 export function mainSkill() {
-  const g = sheet?.skills.find((s) => s.main);
+  const g = (sheets.me ?? sheets.guide)?.skills.find((s) => s.main);
   return g?.gems.find((x) => !x.support)?.name ?? null;
 }
 
@@ -112,16 +131,16 @@ export function character(name) {
   if (game === 'poe2') { logCharacter = name; return; } // no account import for PoE 2
   const first = logCharacter === null;
   logCharacter = name;
-  if (src.mode !== 'guide' && src.character !== name && !(first && src.character === null && busy)) {
+  if (src.account && src.character !== name && !(first && src.character === null && busy.me)) {
     src.character = name;
     if (src.mode === null) src.mode = 'me';
-    refresh(false);
+    loadMe(false);
   }
 }
 
 // A new zone: you may have changed gear.
 export function zone(z) {
-  if (z && Date.now() - sheetAt > ZONE_GEAR) freshen('items').catch(() => {});
+  if (z && Date.now() - sheetAt.me > ZONE_GEAR) freshen('items').catch(() => {});
 }
 
 // A level up: new passives too.
@@ -138,32 +157,32 @@ async function fileStamp(f) {
   return r?.files?.find((x) => x.path === f.path)?.mtime ?? null;
 }
 
-// Your character's gear (or all of it) fetched again into the build as it is, when it's yours.
+// Your character's gear (or all of it) fetched again into the build as it is.
 export async function freshen(what = 'items') {
-  if (!sheet || !src.mode || src.mode === 'guide') return false;
+  if (!sheets.me) return false;
   if (game === 'poe2') {
     // Saved again in PoB PoE2 on the PC? Load it again.
     const stamp = src.meFile ? await fileStamp(src.meFile) : null;
-    if (stamp && stamp !== meStamp) await refresh(false);
-    sheetAt = Date.now();
+    if (stamp && stamp !== meStamp) await loadMe(false);
+    sheetAt.me = Date.now();
     return true;
   }
   if (freshening) return freshening;
-  if (busy) return false;
+  if (busy.me) return false;
   freshening = (async () => {
-    busy = what === 'all' ? `Updating ${src.character ?? 'your character'}…` : 'Updating your gear…';
+    busy.me = what === 'all' ? `Updating ${src.character ?? 'your character'}…` : 'Updating your gear…';
     render();
     try {
-      setSheet(await pob.call('refresh', { what }, game));
+      setSheet('me', await pob.call('refresh', { what }, game, 'me'));
       if (what === 'all') fullAt = Date.now();
       return true;
     } catch (e) {
       // The hub's PoB lost the import (it restarted): import again.
-      if (/nothing imported/.test(e.message)) { busy = null; await refresh(false); return true; }
+      if (/nothing imported/.test(e.message)) { busy.me = null; await loadMe(false); return true; }
       error = e.message;
       return false;
     } finally {
-      busy = null;
+      busy.me = null;
       freshening = null;
       render();
     }
@@ -171,7 +190,7 @@ export async function freshen(what = 'items') {
   return freshening;
 }
 
-export function gearAge() { return sheet && src.mode !== 'guide' ? Date.now() - sheetAt : null; }
+export function gearAge() { return sheets.me ? Date.now() - sheetAt.me : null; }
 
 
 // ---- loading ---------------------------------------------------------------------------------------
@@ -193,87 +212,148 @@ async function characters() {
   return chars;
 }
 
+const save = () => deck.store.set(`pob-source-${game}`, src).catch((e) => console.error('saving the character source', e));
 
-async function refresh(manual) {
-  if (busy) return;
+// The guide into the "guide" worker.
+async function loadGuide() {
+  const b = build.get();
+  if (!b || busy.guide) return;
+  error = null;
+  busy.guide = `Loading ${build.shortTitle(b)}…`;
+  render();
+  try {
+    setSheet('guide', await pob.call('load', { ...(await build.source(b)), name: build.shortTitle(b) }, game, 'guide'));
+  } catch (e) {
+    error = e.message;
+  } finally {
+    busy.guide = null;
+    render();
+  }
+}
+
+// You into the "me" worker: your character (Me), or your character inside the guide (Me in guide).
+async function loadMe(manual) {
+  if (busy.me) return;
   error = null;
   try {
-    if (src.mode === 'guide') {
-      const b = build.get();
-      if (!b) throw new Error('Pick a build (Builds…)');
-      busy = `Loading ${build.shortTitle(b)}…`;
-      render();
-      setSheet(await pob.call('load', { ...(await build.source(b)), name: build.shortTitle(b) }, game));
-    } else if (game === 'poe2') {
+    if (game === 'poe2') {
       if (!src.meFile) throw new Error('Mark your character\'s PoB file as "Me" (Builds…)');
-      busy = `Loading ${build.shortTitle({ title: src.meFile.path })}…`;
+      busy.me = `Loading ${build.shortTitle({ title: src.meFile.path })}…`;
       render();
       const f = src.meFile;
-      setSheet(await pob.call('load', { ...(await build.source({ file: f })), name: build.shortTitle({ title: f.path }) }, game));
+      setSheet('me', await pob.call('load', { ...(await build.source({ file: f })), name: build.shortTitle({ title: f.path }) }, game, 'me'));
       meStamp = await fileStamp(f);
     } else {
       if (manual || !src.character || src.character !== logCharacter) src.character = (await currentCharacter()) ?? src.character;
       if (!src.character) throw new Error('No character found on the account');
-      busy = `Importing ${src.character}…`;
+      busy.me = `Importing ${src.character}…`;
       render();
-      const req = { account: src.account, character: src.character, realm: game === 'poe2' ? 'poe2' : 'pc' };
-      if (src.mode === 'both' && build.get()) {
+      const req = { account: src.account, character: src.character, realm: 'pc' };
+      if (src.meKind === 'both' && build.get()) {
         req.base = await build.source();
         req.baseName = build.shortTitle(build.get());
       }
-      const s = await pob.call('import', req, game);
-      setSheet(s);
+      setSheet('me', await pob.call('import', req, game, 'me'));
       fullAt = Date.now();
     }
-    src.at = Date.now();
-    await deck.store.set(`pob-source-${game}`, src);
+    src.meAt = Date.now();
+    await save();
   } catch (e) {
     error = e.message;
   } finally {
-    busy = null;
+    busy.me = null;
     render();
   }
 }
 
-function setSheet(s, at = Date.now()) {
-  sheet = s;
-  sheetAt = at;
-  if (gearSel && !s.items.some((i) => i.slot === gearSel)) gearSel = null;
+function setSheet(slot, s, at = Date.now()) {
+  sheets[slot] = s;
+  sheetAt[slot] = at;
+  if (slot === shownSlot() && gearSel && !s.items.some((i) => i.slot === gearSel)) gearSel = null;
   render();
-  onChange(sheet);
+  sendTrees();
+  if (slot === 'me' || !sheets.me) onChange(s);
+  for (const fn of listeners) {
+    try { fn(slot, s); } catch (e) { console.error('character listener', e); }
+  }
 }
 
 async function select(fields) {
-  if (busy) return;
-  busy = 'Calculating…';
+  const slot = shownSlot();
+  if (busy[slot]) return;
+  busy[slot] = 'Calculating…';
   render();
   try {
-    setSheet(await pob.call('select', fields, game), sheetAt);
+    setSheet(slot, await pob.call('select', fields, game, slot), sheetAt[slot]);
   } catch (e) {
     error = e.message;
   } finally {
-    busy = null;
+    busy[slot] = null;
     render();
   }
 }
 
-// What equipping a copied item would change, for the Item tab (null without a sheet). Your gear is
-// fetched first when it's older than GEAR_FRESH, so a swap you just made counts.
+// What equipping a copied item would change, for the Item tab (null without a sheet): against you when
+// you're loaded, else the guide. Your gear is fetched first when it's older than GEAR_FRESH, so a swap
+// you just made counts.
 export async function compare(text, { onRefresh } = {}) {
-  if (!sheet) return null;
-  if (src.mode !== 'guide' && Date.now() - sheetAt > GEAR_FRESH) {
+  const slot = sheets.me ? 'me' : sheets.guide ? 'guide' : null;
+  if (!slot) return null;
+  if (slot === 'me' && Date.now() - sheetAt.me > GEAR_FRESH) {
     onRefresh?.();
     await freshen('items');
   }
-  return pob.call('compare', { text }, game);
+  return pob.call('compare', { text }, game, slot);
 }
 
+// What the Item tab's comparison is against.
 export function summary() {
-  if (!sheet) return null;
-  return { title: title(), mode: MODES[src.mode] };
+  if (sheets.me) return { title: src.character ?? sheets.me.name, mode: MODES[src.meKind] };
+  if (sheets.guide) return { title: build.shortTitle(build.get()) || 'Build', mode: MODES.guide };
+  return null;
 }
+
+// ---- the tree frame (tree.html): the guide's trees against yours ----------------------------------------
+
+let treeFrame = null;
+let treeReady = false;
+
+function treeLinks() {
+  const g = sheets.guide?.tree?.specs ?? [];
+  const m = sheets.me?.tree?.specs?.find((x) => x.active) ?? null;
+  return {
+    guide: g.filter((x) => x.url).map((x) => ({ name: pob.plain(x.title), version: x.version, url: x.url })),
+    mine: m?.url ? { name: src.character ?? 'You', version: m.version, url: m.url } : null,
+  };
+}
+
+function sendTrees() {
+  if (treeFrame && treeReady) treeFrame.contentWindow.postMessage({ deckpad: 'tree', ...treeLinks() }, '*');
+}
+
+function onTreeMessage(e) {
+  if (!treeFrame || e.source !== treeFrame.contentWindow) return;
+  if (e.data?.deckpad === 'ready') { treeReady = true; sendTrees(); }
+}
+
+function showTree(on) {
+  const box = $('#ch-treebox', root);
+  box.hidden = !on;
+  if (on && !treeFrame) {
+    treeFrame = document.createElement('iframe');
+    treeFrame.className = 'apt-frame';
+    treeFrame.src = new URL('./tree.html', import.meta.url).href;
+    box.append(treeFrame);
+  }
+}
+
+// The tree view for other tabs (the Leveling tab's "Full tree").
+export function openTree() { showView('tree'); }
+export const trees = () => treeLinks();
 
 // ---- rendering ---------------------------------------------------------------------------------------
+
+let sheet = null; // the sheet being drawn (render sets it)
 
 function title() {
   if (src.mode === 'guide') return build.shortTitle(build.get()) || 'Build';
@@ -282,6 +362,9 @@ function title() {
 
 function render() {
   if (!root) return;
+  sheet = shown();
+  const slot = shownSlot();
+  const working = busy[slot] ?? anyBusy();
   const poe2 = game === 'poe2';
   const modes = [['me', poe2 ? !!src.meFile : !!src.account], ['guide', !!build.get()], ['both', !poe2 && !!src.account && !!build.get()]];
   $('#ch-modes', root).innerHTML = modes.filter(([, ok]) => ok).map(([m]) =>
@@ -290,16 +373,21 @@ function render() {
   const asc = sheet ? (sheet.ascendancy && sheet.ascendancy !== 'None' ? sheet.ascendancy : sheet.className) : '';
   const parts = sheet ? [`${asc} ${sheet.level}`] : [];
   if (src.mode === 'both' && build.get()) parts.push(`in ${build.shortTitle(build.get())}`);
-  if (sheet && src.mode !== 'guide' && sheetAt) parts.push(ago(sheetAt));
-  $('#ch-sub', root).innerHTML = busy ? `<span class="busy">${esc(busy)}</span>`
+  if (sheet && slot === 'me' && sheetAt.me) parts.push(ago(sheetAt.me));
+  $('#ch-sub', root).innerHTML = working ? `<span class="busy">${esc(working)}</span>`
     : error ? `<span class="err">${esc(error)}</span>` : esc(parts.join(' · '));
   for (const b of root.querySelectorAll('#ch-nav button')) b.setAttribute('aria-selected', String(b.dataset.v === view));
   $('#ch-pick', root).setAttribute('aria-pressed', String(view === 'pick'));
   const body = $('#ch-body', root);
   body.dataset.view = view;
+  // PoE 1's tree is a frame of its own (tree.html: exile-leveling's tree data has no PoE 2 tree).
+  const frameTree = view === 'tree' && game !== 'poe2' && (sheets.me || sheets.guide);
+  body.hidden = !!frameTree;
+  showTree(!!frameTree);
+  if (frameTree) return;
   if (view === 'pick') { body.innerHTML = pickerHTML(); return; }
   if (!sheet) {
-    body.innerHTML = `<div class="item-empty"><b>${busy ? esc(busy) : 'No build yet'}</b><span>${error ? esc(error) : 'Pick your character or a Path of Building build with Builds…'}</span></div>`;
+    body.innerHTML = `<div class="item-empty"><b>${working ? esc(working) : 'No build yet'}</b><span>${error ? esc(error) : 'Pick your character or a Path of Building build with Builds…'}</span></div>`;
     return;
   }
   body.innerHTML = ({ stats: statsHTML, skills: skillsHTML, gear: gearHTML, tree: treeHTML, notes: notesHTML, sets: setsHTML })[view]();
@@ -309,7 +397,7 @@ function ago(t) {
   const m = Math.round((Date.now() - t) / 60_000);
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 }
-setInterval(() => { if (root && sheet && !busy && src.mode !== 'guide') render(); }, 60_000);
+setInterval(() => { if (root && sheets.me && !busy.me && shownSlot() === 'me' && view !== 'tree') render(); }, 60_000);
 
 // PoB's sidebar, group by group (an empty row separates them), in columns.
 function statsHTML() {
@@ -469,7 +557,10 @@ async function onBodyClick(e) {
     if (d.mode === src.mode) return;
     src.mode = d.mode;
     view = view === 'pick' ? 'stats' : view;
-    refresh(true);
+    if (d.mode === 'guide') { if (!sheets.guide) loadGuide(); }
+    else if (src.meKind !== d.mode || !sheets.me) { src.meKind = d.mode; loadMe(false); }
+    save();
+    render();
   } else if (d.page) {
     page[d.page] = Math.max(0, page[d.page] + Number(d.d));
     render();
@@ -490,18 +581,19 @@ async function onBodyClick(e) {
     render();
   } else if (d.char) {
     src.character = d.char;
-    src.mode = src.mode === 'both' && build.get() ? 'both' : 'me';
+    src.mode = src.meKind === 'both' && build.get() ? 'both' : 'me';
+    src.meKind = src.mode;
     view = 'stats';
-    refresh(false);
+    loadMe(false);
   } else if (d.file) {
     src.mode = src.mode === 'both' ? 'both' : 'guide';
     view = 'stats';
     build.set(build.fileBuild(d.file, d.host)); // the listener loads it
   } else if (d.me) {
     src.meFile = { root: 'pob2', path: d.me, host: d.host || null };
-    src.mode = 'me';
+    src.mode = src.meKind = 'me';
     view = 'stats';
-    refresh(true);
+    loadMe(true);
   } else if (d.act === 'account') {
     const name = await keyboard({ title: 'Path of Exile account (name#1234)', value: src.account ?? '' });
     if (name) {

@@ -5,8 +5,10 @@
 //   {deckpad: 'pob', code}        a leveling build (a PoB code): exile-leveling's own import
 //   {deckpad: 'reset'}            start the route over
 //   {deckpad: 'zone', id, game}   the area you're in (its Exile-UI layouts show)
+//   {deckpad: 'mine', tree}       your passive tree ({name, version, url}), compared with the build's in the Tree pane
 // and the frame answers {deckpad: 'paste', text} when exile-leveling copies a search string, so the pack
-// can paste it into the game's search box on the PC, and {deckpad: 'build', ...} after an import.
+// can paste it into the game's search box on the PC, {deckpad: 'build', ...} after an import, and
+// {deckpad: 'open-tree'} for the Character tab's full-size tree.
 
 import "@el/index.css";
 import "./deck.css";
@@ -21,6 +23,7 @@ import { pobAtom } from "@el/state/pob";
 import { buildDataSelector } from "@el/state/build-data";
 import { Deck } from "./Deck";
 import { logLines } from "./auto-progress";
+import type { TreeLink } from "./DeckTree";
 
 const store = getDefaultStore();
 const parentWindow = window.parent;
@@ -37,12 +40,15 @@ Object.defineProperty(navigator, "clipboard", {
 
 let setLevel: (n: number | null) => void = () => {};
 let setZone: (z: { id: string | null; game: string }) => void = () => {};
+let setMine: (t: TreeLink | null) => void = () => {};
+let mineNow: TreeLink | null = null;
 
 window.addEventListener("message", (e) => {
   if (e.source !== parentWindow) return;
   const m = e.data ?? {};
   if (m.deckpad === "log" && Array.isArray(m.lines)) logLines(m.lines);
   else if (m.deckpad === "level") setLevel(typeof m.level === "number" ? m.level : null);
+  else if (m.deckpad === "mine") { mineNow = m.tree ?? null; setMine(mineNow); }
   else if (m.deckpad === "zone") setZone({ id: typeof m.id === "string" ? m.id : null, game: m.game === "poe2" ? "poe2" : "poe1" });
   else if (m.deckpad === "pob" && typeof m.code === "string") {
     if (store.get(pobAtom) !== m.code) store.set(pobAtom, m.code); // a new build starts the route over
@@ -54,13 +60,16 @@ window.addEventListener("message", (e) => {
 function App() {
   const [level, set] = useState<number | null>(null);
   const [zone, setZ] = useState<{ id: string | null; game: string }>({ id: null, game: "poe1" });
+  const [mine, setM] = useState<TreeLink | null>(mineNow);
   useEffect(() => {
     setLevel = set;
     setZone = setZ;
+    setMine = setM;
+    setM(mineNow);
   }, []);
   return (
     <HashRouter>
-      <Deck level={level} zone={zone.id} game={zone.game} />
+      <Deck level={level} zone={zone.id} game={zone.game} mine={mine} />
       <ToastContainer position="bottom-left" autoClose={1500} closeOnClick theme="dark" pauseOnFocusLoss={false} pauseOnHover={false} />
     </HashRouter>
   );

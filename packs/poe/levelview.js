@@ -28,14 +28,17 @@ let files = null;
 let folder = null;
 let page = 0;
 let note = null;
+let mineTree = null;        // your passive tree, for the Tree pane
+let openTree = () => {};
 
 const stampOf = (line) => {
   const m = STAMP.exec(line);
   return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : 0;
 };
 
-export async function init(el, { variant } = {}) {
+export async function init(el, { variant, onOpenTree } = {}) {
   root = el;
+  openTree = onOpenTree ?? openTree;
   game = variant === 'poe2' ? 'poe2' : 'poe1';
   build.on((b) => apply(b, true));
   const saved = localStorage.getItem(`leveling-fed-${game}`);
@@ -84,6 +87,13 @@ export function lines(ls, { reset = false } = {}) {
   feed();
 }
 
+// Your passive tree (the Character tab's "me"), compared with the build's in the Tree pane.
+export function mine(tree) {
+  if (JSON.stringify(tree) === JSON.stringify(mineTree)) return;
+  mineTree = tree;
+  post({ deckpad: 'mine', tree });
+}
+
 export function setLevel(n) {
   if (n === level) return;
   level = n;
@@ -107,10 +117,13 @@ function onMessage(e) {
     if (code) post({ deckpad: 'pob', code });
     post({ deckpad: 'level', level });
     post({ deckpad: 'zone', id: zone, game });
+    post({ deckpad: 'mine', tree: mineTree });
     feed();
   } else if (m.deckpad === 'paste') {
     // A search string from the route (gems to buy) or the build: into the game's search box on the PC.
     deck.paste(m.text, ['ctrl+f', 'ctrl+v']).then(() => setNote(`Searched for ${m.text}`), (err) => setNote(err.message === 'the game isn\'t in front' ? 'Path of Exile isn\'t in front on the PC' : err.message, true));
+  } else if (m.deckpad === 'open-tree') {
+    openTree();
   } else if (m.deckpad === 'build') {
     render();
   }

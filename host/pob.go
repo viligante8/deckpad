@@ -9,7 +9,10 @@ package main
 //
 //	POST /api/packs/{id}/pob/{cmd}?game=poe1   body: the request's fields   → the result, or {error}
 //
-// The last build loaded is remembered (also on disk), so a restarted worker or hub has it back.
+// Two workers per game (?slot=): "me" (the default) holds your character, "guide" the build you follow,
+// so both stay calculated at once: copied items compare against you while the Deck shows the guide, and
+// the guide's tree can be compared with yours. Each remembers its last build (also on disk), so a
+// restarted worker or hub has it back.
 
 import (
 	"bufio"
@@ -74,6 +77,7 @@ type pobWorkerProc struct {
 
 type PoB struct {
 	game    string
+	name    string // game, or game/slot for the guide worker (logs)
 	dirs    []string
 	dataDir string
 
@@ -84,8 +88,12 @@ type PoB struct {
 	lastAt time.Time
 }
 
-func newPoB(game, flagDir, dataDir string) *PoB {
-	p := &PoB{game: game, dirs: pobDirs(game, flagDir), dataDir: filepath.Join(dataDir, "pob", game)}
+func newPoB(game, slot, flagDir, dataDir string) *PoB {
+	name, dir := game, game
+	if slot == "guide" {
+		name, dir = game+"/guide", game+"-guide"
+	}
+	p := &PoB{game: game, name: name, dirs: pobDirs(game, flagDir), dataDir: filepath.Join(dataDir, "pob", dir)}
 	if data, err := os.ReadFile(filepath.Join(p.dataDir, "last.json")); err == nil {
 		p.last = data
 	}
@@ -142,7 +150,7 @@ func (p *PoB) start() (*pobWorkerProc, error) {
 			if strings.HasPrefix(line, pobReply) {
 				w.lines <- line[len(pobReply):]
 			} else if line != "" && !strings.HasPrefix(line, "Loading ") && !strings.HasPrefix(line, "Downloading page") {
-				log.Printf("pob %s: %s", p.game, line)
+				log.Printf("pob %s: %s", p.name, line)
 			}
 		}
 		cmd.Wait()
@@ -160,7 +168,7 @@ func (p *PoB) start() (*pobWorkerProc, error) {
 			cmd.Process.Kill()
 			return nil, fmt.Errorf("Path of Building didn't start: %s", hello.Error)
 		}
-		log.Printf("pob %s: Path of Building %s ready (%s)", p.game, hello.Version, src)
+		log.Printf("pob %s: Path of Building %s ready (%s)", p.name, hello.Version, src)
 	case <-w.dead:
 		return nil, errors.New("Path of Building quit while starting (see the hub log)")
 	case <-time.After(90 * time.Second):
@@ -183,7 +191,7 @@ func (p *PoB) call(ctx context.Context, req map[string]any, timeout time.Duratio
 			var last map[string]any
 			if json.Unmarshal(p.last, &last) == nil {
 				if _, err := p.send(ctx, last, 2*time.Minute); err != nil {
-					log.Printf("pob %s: reloading the last build: %v", p.game, err)
+					log.Printf("pob %s: reloading the last build: %v", p.name, err)
 				}
 			}
 		}
@@ -214,7 +222,7 @@ func (p *PoB) send(ctx context.Context, req map[string]any, timeout time.Duratio
 			}
 			if reply.Error != "" {
 				if reply.Trace != "" {
-					log.Printf("pob %s: %s\n%s", p.game, reply.Error, reply.Trace)
+					log.Printf("pob %s: %s\n%s", p.name, reply.Error, reply.Trace)
 				}
 				return nil, errors.New(reply.Error)
 			}
@@ -261,7 +269,7 @@ func (p *PoB) warm() {
 			return
 		}
 		if _, err := p.call(context.Background(), map[string]any{"cmd": "sheet"}, 2*time.Minute); err != nil {
-			log.Printf("pob %s: %v", p.game, err)
+			log.Printf("pob %s: %v", p.name, err)
 		}
 	}()
 }
@@ -286,7 +294,8 @@ func (h *Hub) warmServices(ctx context.Context) {
 	}
 	h.mu.Unlock()
 	if uses {
-		h.pobFor("poe1").warm()
+		h.pobFor("poe1", "me").warm()
+		h.pobFor("poe1", "guide").warm()
 	}
 	go func() {
 		<-ctx.Done()
@@ -299,23 +308,27 @@ func (h *Hub) warmServices(ctx context.Context) {
 	}()
 }
 
-func (h *Hub) pobFor(game string) *PoB {
+func (h *Hub) pobFor(game, slot string) *PoB {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if game != "poe2" {
 		game = "poe1"
 	}
+	if slot != "guide" {
+		slot = "me"
+	}
 	if h.pobs == nil {
 		h.pobs = map[string]*PoB{}
 	}
-	if h.pobs[game] == nil {
+	key := game + "/" + slot
+	if h.pobs[key] == nil {
 		flag := h.opt.PoBDir
 		if game == "poe2" {
 			flag = h.opt.PoB2Dir
 		}
-		h.pobs[game] = newPoB(game, flag, h.opt.DataDir)
+		h.pobs[key] = newPoB(game, slot, flag, h.opt.DataDir)
 	}
-	return h.pobs[game]
+	return h.pobs[key]
 }
 
 func (h *Hub) pob(w http.ResponseWriter, r *http.Request) {
@@ -338,7 +351,7 @@ func (h *Hub) pob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delete(fields, "cmd")
-	res, err := h.pobFor(r.URL.Query().Get("game")).do(r.Context(), cmd, fields)
+	res, err := h.pobFor(r.URL.Query().Get("game"), r.URL.Query().Get("slot")).do(r.Context(), cmd, fields)
 	if err != nil {
 		writeJSON(w, 502, map[string]string{"error": err.Error()})
 		return

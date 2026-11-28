@@ -53,7 +53,16 @@ const date = git('log', '-1', '--format=%cs')
       if (!r.ok) throw new Error(`${urls[v]}: ${r.status}`)
       fs.writeFileSync(raw, await r.text())
     }
-    fs.writeFileSync(path.join(treeDir, `${v}.json`), JSON.stringify(buildSkillTree(JSON.parse(fs.readFileSync(raw, 'utf8')))))
+    const export_ = JSON.parse(fs.readFileSync(raw, 'utf8'))
+    const tree = buildSkillTree(export_)
+    // The nodes next to each class's start (buildSkillTree leaves the starts out): where the Deck's tree
+    // (deck/DeckTree.tsx) begins counting your next points. Keyed by classStartIndex, the class byte of a tree link.
+    tree.deckStarts = {}
+    for (const n of Object.values(export_.nodes)) {
+      if (typeof n.classStartIndex !== 'number') continue
+      tree.deckStarts[n.classStartIndex] = [...(n.out ?? []), ...(n.in ?? [])].map(String).filter((id) => tree.graphs[tree.graphIndex].nodes[id])
+    }
+    fs.writeFileSync(path.join(treeDir, `${v}.json`), JSON.stringify(tree))
   }
   fs.rmSync(stage, { recursive: true, force: true })
   console.log(`passive trees: ${versions.join(', ')}`)
@@ -96,7 +105,7 @@ await viteBuild({
     cssCodeSplit: false,
     sourcemap: false,
     rollupOptions: {
-      input: { leveling: path.join(here, 'deck', 'main.tsx') },
+      input: { leveling: path.join(here, 'deck', 'main.tsx'), tree: path.join(here, 'deck', 'tree.tsx') },
       output: {
         entryFileNames: '[name].js',
         chunkFileNames: 'chunks/[name]-[hash].js',
@@ -107,6 +116,7 @@ await viteBuild({
   },
 })
 
+// One stylesheet for both entries (cssCodeSplit off): the leveling frame's and the tree frame's.
 fs.renameSync(path.join(OUT, 'assets', 'style.css'), path.join(OUT, 'assets', 'leveling.css'))
 fs.copyFileSync(path.join(EL, 'LICENSE'), path.join(OUT, 'LICENSE'))
 fs.writeFileSync(path.join(OUT, 'VERSION'), `exile-leveling ${commit} ${date}\n`)

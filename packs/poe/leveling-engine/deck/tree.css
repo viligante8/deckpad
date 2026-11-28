@@ -1,0 +1,58 @@
+/* The passive tree (DeckTree.tsx): the tree large on the left, the next points on the right. */
+
+.dt { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 10px; min-height: 0; }
+.dt.compact { display: flex; flex-direction: column; gap: 6px; }
+.dt-view { position: relative; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #070605; }
+.dt.compact .dt-view { flex: 1; }
+.dt-canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
+.dt-world { position: absolute; transform-origin: 0 0; }
+.dt-world > div, .dt-world > svg { position: absolute; left: 0; top: 0; }
+.dt-over { pointer-events: none; overflow: visible; }
+.dt-over circle.num { fill: #0d0c0b; stroke: hsl(120, 80%, 50%); stroke-width: 18; }
+.dt-over text.num { fill: #fff; font: 700 110px system-ui, sans-serif; text-anchor: middle; }
+.dt-over circle.sel { fill: none; stroke: var(--gold); stroke-width: 30; }
+
+.dt-legend { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; pointer-events: none; }
+.dt-legend span { padding: 4px 10px; border-radius: 999px; background: #0d0c0bd0; border: 1px solid var(--line); color: var(--text-2); font-size: .8rem; font-weight: 600; }
+.dt-legend .add { color: hsl(120, 70%, 60%); border-color: hsl(120, 60%, 30%); }
+.dt-legend .remove { color: hsl(0, 85%, 68%); border-color: hsl(0, 60%, 35%); }
+.dt-legend .asc { color: var(--gold); }
+
+.dt-node { position: absolute; left: 10px; bottom: 10px; max-width: min(460px, 80%); display: flex; flex-direction: column; gap: 3px; padding: 10px 14px; border-radius: 12px; background: #0d0c0bf0; border: 1px solid var(--gold); font-size: .9rem; line-height: 1.3; }
+.dt-node b { color: var(--gold); font-size: 1.05rem; }
+.dt-node small { color: var(--text-3); font-size: .75rem; }
+.dt-node small[data-state=add] { color: hsl(120, 70%, 60%); }
+.dt-node small[data-state=remove] { color: hsl(0, 85%, 68%); }
+.dt-node small[data-state=have] { color: hsl(205, 85%, 65%); }
+.dt-node .m { color: hsl(205, 85%, 72%); }
+.dt-full { position: absolute; right: 8px; top: 8px; min-height: 48px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--gold); background: #0d0c0be0; color: var(--gold); font-size: .85rem; font-weight: 600; }
+
+.dt-bar { display: flex; align-items: center; gap: 6px; }
+.dt-bar span { flex: 1; min-width: 0; text-align: center; color: var(--text-2); font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dt-bar button { min-height: 48px; min-width: 60px; border-radius: 10px; border: 1px solid var(--accent-primary); background: var(--secondary); color: var(--on-primary); font-size: 1.1rem; }
+.dt-bar button:disabled { opacity: .3; }
+
+.dt-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden; }
+.dt-side h3 { margin: 4px 0 0; font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); }
+.dt-specs { display: flex; flex-wrap: wrap; gap: 5px; max-height: 172px; overflow: hidden; }
+.dt-specs button { min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--accent-primary); background: var(--secondary); color: var(--text-2); font-size: .78rem; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-specs button[aria-pressed=true] { border-color: var(--gold); color: var(--gold); }
+.dt-specs small { margin-left: 5px; color: var(--text-3); font-weight: 500; }
+.dt-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: hidden; }
+.dt-steps li { display: flex; gap: 8px; align-items: center; min-height: 44px; padding: 4px 10px; border-radius: 10px; background: var(--secondary); border: 1px solid var(--line); font-size: .85rem; line-height: 1.2; }
+.dt-steps li:first-child { border-color: hsl(120, 60%, 35%); }
+.dt-steps .pts { flex: none; min-width: 3.1em; color: hsl(120, 70%, 60%); font-weight: 700; font-variant-numeric: tabular-nums; }
+.dt-steps .nm { display: flex; flex-direction: column; min-width: 0; }
+.dt-steps .nm small { color: hsl(205, 85%, 72%); font-size: .72rem; }
+.dt-steps li[data-kind=Keystone] .nm { color: var(--gold); font-weight: 650; }
+.dt-steps li[data-kind=Normal] .nm { color: var(--text-2); }
+.dt-steps .more { justify-content: center; color: var(--text-3); background: none; }
+.dt-asc, .dt-rm { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.dt-asc h3, .dt-rm h3 { width: 100%; }
+.dt-asc span, .dt-rm span { padding: 5px 9px; border-radius: 8px; font-size: .78rem; border: 1px solid var(--line); background: var(--secondary); }
+.dt-asc span { color: var(--gold); }
+.dt-rm span { color: hsl(0, 85%, 68%); }
+.dt-rm small { color: var(--text-3); font-size: .75rem; }
+
+.dt-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text-2); text-align: center; }
+.dt-empty b { color: var(--on-primary); font-size: 1.2rem; }

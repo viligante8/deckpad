@@ -95,7 +95,7 @@ func TestPoBWorker(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts Path of Building")
 	}
-	p := newPoB("poe1", os.Getenv("DECKPAD_POB"), t.TempDir())
+	p := newPoB("poe1", "me", os.Getenv("DECKPAD_POB"), t.TempDir())
 	if p.srcDir() == "" || findLuaJIT() == "" {
 		t.Skip("no Path of Building checkout or LuaJIT here")
 	}

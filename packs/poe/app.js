@@ -11,7 +11,7 @@ import { keyboard } from './keyboard.js';
 
 // The Leveling tab: exile-leveling with your build (PoE 1), or Exile-UI's guide (PoE 2: exile-leveling has no route).
 const leveling = PACK.leveling === 'guide'
-  ? { init: (el, o) => guide.init(el, o), start() {}, lines: guide.lines, setLevel: guide.setLevel }
+  ? { init: (el, o) => guide.init(el, o), start() {}, lines: guide.lines, setLevel: guide.setLevel, mine() {} }
   : exileLeveling;
 import * as ninja from './ninja.js';
 import * as apt from './aptview.js';
@@ -386,7 +386,8 @@ function offerLink(code) {
 
 build.load(variant).then(() => {
   character.init($('#character'), { variant, changed: () => { if (lastItem) pobVerdict(lastItem); } });
-  leveling.init($('#leveling'), { variant });
+  leveling.init($('#leveling'), { variant, onOpenTree: () => { show('character'); character.openTree(); } });
+  character.on(() => leveling.mine(character.trees().mine));
 });
 globalThis.deckpadPack = { deck, leveling, character, build, maps, keyboard }; // for a console, tools/snapshot.swift, and APT's frame (keyboard)
 

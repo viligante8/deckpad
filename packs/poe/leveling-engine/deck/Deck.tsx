@@ -8,12 +8,14 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import classNames from "classnames";
 import { FragmentStep } from "@el/components/FragmentStep";
 import { GemReward } from "@el/components/ItemReward";
-import { SkillTreeViewer } from "@el/components/SkillTreeViewer";
+import { DeckTree, type TreeLink } from "./DeckTree";
+import "./tree.css";
 import { GemLinkViewer } from "@el/components/GemLinkViewer";
 import { activeEdgeAtom, nextEdgeAtom, routeSelector } from "@el/state/route";
 import { routeProgressFamily } from "@el/state/route-progress";
 import { gemProgressFamily } from "@el/state/gem-progress";
 import { urlTreesSelector } from "@el/state/tree/url-tree";
+import { buildTreesSelector } from "@el/state/tree/build-tree";
 import { gemLinksSelector } from "@el/state/gem-links";
 import { searchStringsSelector } from "@el/state/search-strings";
 import { buildDataSelector } from "@el/state/build-data";
@@ -35,7 +37,7 @@ interface Item {
 const ZONES_URL = "exileui/zones.json";
 let zonesIndex: Promise<Record<string, Record<string, Area>>> | null = null;
 
-export function Deck({ level, zone, game }: { level: number | null; zone: string | null; game: string }) {
+export function Deck({ level, zone, game, mine }: { level: number | null; zone: string | null; game: string; mine: TreeLink | null }) {
   useAutoProgress();
   const [area, setArea] = useState<Area | null>(null);
   useEffect(() => {
@@ -48,7 +50,7 @@ export function Deck({ level, zone, game }: { level: number | null; zone: string
         <Steps level={level} />
       </Suspense>
       <Suspense fallback={<aside className="dk-side" />}>
-        <Side area={area} game={game} />
+        <Side area={area} game={game} mine={mine} />
       </Suspense>
     </div>
   );
@@ -159,8 +161,10 @@ function Row({ item, n, state }: { item: Item; n: number; state: "past" | "now" 
   );
 }
 
-function Side({ area, game }: { area: Area | null; game: string }) {
+function Side({ area, game, mine }: { area: Area | null; game: string; mine: TreeLink | null }) {
   const trees = useAtomValue(urlTreesSelector);
+  const links = useAtomValue(buildTreesSelector) ?? [];
+  const [pick, setPick] = useState<number | null>(null);
   const gems = useAtomValue(gemLinksSelector);
   const search = useAtomValue(searchStringsSelector);
   const tabs = [
@@ -195,7 +199,16 @@ function Side({ area, game }: { area: Area | null; game: string }) {
       </nav>
       <div className="dk-pane">
         {cur === "Layout" && area && <Layouts area={area} base={`exileui/zones/${game}/`} />}
-        {cur === "Tree" && <SkillTreeViewer urlTrees={trees} />}
+        {cur === "Tree" && (
+          <DeckTree
+            guide={links.filter((l) => l.version === trees[0]?.version)}
+            mine={mine}
+            compact
+            pick={pick}
+            onPick={setPick}
+            onFull={() => window.parent.postMessage({ deckpad: "open-tree" }, "*")}
+          />
+        )}
         {cur === "Gems" && <GemLinkViewer gemLinks={gems} />}
         {cur === "Search" && (
           <div className="dk-search">

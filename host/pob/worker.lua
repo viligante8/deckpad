@@ -252,6 +252,48 @@ local function socketGroups()
 	return list
 end
 
+-- An item as the game copies it (Ctrl+C), from PoB's own lines and rolls: what Awakened PoE Trade's price
+-- check takes, so a guide's item can be searched for on the trade site with its filters.
+local RARITY_TEXT = { NORMAL = "Normal", MAGIC = "Magic", RARE = "Rare", UNIQUE = "Unique", RELIC = "Unique" }
+local function gameText(item)
+	local out = { "Item Class: " .. tostring(item.type or "Item"), "Rarity: " .. (RARITY_TEXT[item.rarity] or "Rare") }
+	if item.title then
+		out[#out + 1] = item.title
+		out[#out + 1] = item.baseName
+	else
+		out[#out + 1] = (item.namePrefix or "") .. (item.baseName or item.name or "") .. (item.nameSuffix or "")
+	end
+	local function section(lines, suffix, pick)
+		local sec = {}
+		for _, ml in ipairs(lines or {}) do
+			if not ml.disabled then
+				local line = (ml.range or ml.corruptedRange) and itemLib.applyRange(ml.line, ml.range or main.defaultItemAffixQuality, ml.valueScalar, ml.corruptedRange) or ml.line
+				local tag = pick and pick(ml) or suffix
+				for l in tostring(line):gmatch("[^\n]+") do
+					if not l:match("^%+?0%%? ") then sec[#sec + 1] = l .. (tag and (" (" .. tag .. ")") or "") end
+				end
+			end
+		end
+		if #sec > 0 then
+			out[#out + 1] = "--------"
+			for _, l in ipairs(sec) do out[#out + 1] = l end
+		end
+	end
+	if item.itemLevel then
+		out[#out + 1] = "--------"
+		out[#out + 1] = "Item Level: " .. item.itemLevel
+	end
+	section(item.enchantModLines, "enchant")
+	section(item.scourgeModLines, "scourge")
+	section(item.implicitModLines, "implicit")
+	section(item.explicitModLines, nil, function(ml) return ml.fractured and "fractured" or ml.crafted and "crafted" or nil end)
+	if item.corrupted then
+		out[#out + 1] = "--------"
+		out[#out + 1] = "Corrupted"
+	end
+	return table.concat(out, "\n")
+end
+
 local function items()
 	local b = build()
 	local list = {}
@@ -260,7 +302,7 @@ local function items()
 		if item and not slot.nodeId then
 			list[#list + 1] = {
 				slot = slot.slotName, label = slot.label, name = item.name, rarity = item.rarity,
-				base = item.baseName, tooltip = itemTooltip(item, slot),
+				base = item.baseName, tooltip = itemTooltip(item, slot), text = gameText(item),
 			}
 		end
 	end
@@ -270,7 +312,7 @@ local function items()
 		if item and b.spec.allocNodes[nodeId] then
 			list[#list + 1] = {
 				slot = slot.slotName, label = "Jewel", name = item.name, rarity = item.rarity, base = item.baseName,
-				jewel = true, tooltip = itemTooltip(item, slot),
+				jewel = true, tooltip = itemTooltip(item, slot), text = gameText(item),
 			}
 		end
 	end
@@ -301,8 +343,19 @@ local function tree()
 	end
 	table.sort(keystones); table.sort(notables); table.sort(ascendancy)
 	local used, ascUsed, sec = spec:CountAllocNodes()
+	-- Every tree of the build as the official site's link (what exile-leveling's tree viewer reads), with
+	-- its version: the Deck draws them and compares the guide's with yours.
+	local specs = {}
+	for i, s in ipairs(b.treeTab.specList) do
+		local ok, url = pcall(s.EncodeURL, s, "https://www.pathofexile.com/passive-skill-tree/")
+		local n = 0
+		for _, node in pairs(s.allocNodes) do
+			if node.type ~= "ClassStart" and node.type ~= "AscendClassStart" and not node.ascendancyName then n = n + 1 end
+		end
+		specs[#specs + 1] = { id = i, title = s.title or ("Tree " .. i), version = s.treeVersion, url = ok and url or nil, points = n, active = i == b.treeTab.activeSpec }
+	end
 	return { keystones = keystones, notables = notables, ascendancy = ascendancy, masteries = masteries,
-		points = used or points, ascendancyPoints = ascUsed, treeVersion = spec.treeVersion }
+		points = used or points, ascendancyPoints = ascUsed, treeVersion = spec.treeVersion, specs = specs }
 end
 
 local function sets()
