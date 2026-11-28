@@ -58,8 +58,8 @@ fs.copyFileSync(path.join(APT, 'renderer', 'tailwind.config.js'), twCopy)
 const tailwindConfig = require(twCopy)
 const IPC_SHIM = path.join(here, 'shims', 'IPC.ts')
 const DECK_GRAYS = {
-  100: '#f3ede4', 200: '#ece4d8', 300: '#d6cbbb', 400: '#b3a796', 500: '#8f8370',
-  600: '#6b6153', 700: '#2f2a24', 800: '#171513', 900: '#0d0c0b',
+  100: '#f5f1e8', 200: '#ebe6da', 300: '#c9cbc9', 400: '#aab0b5', 500: '#7f878e',
+  600: '#4d5862', 700: '#222a32', 800: '#11151a', 900: '#0b0d10',
 }
 
 await viteBuild({

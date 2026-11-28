@@ -248,18 +248,10 @@ function renderRail() {
   if (box.dataset.sig !== items) { box.innerHTML = items; box.dataset.sig = items; }
   const gear = $('#ws-settings', rail);
   gear.setAttribute('aria-current', String(state.current === 'settings'));
-  // "back to …" after a jump
-  let chip = $('#ws-back');
-  if (back && !editing) {
-    if (!chip) {
-      chip = document.createElement('button');
-      chip.id = 'ws-back';
-      chip.className = 'ws-back';
-      document.body.append(chip);
-      deck.onTap(chip, () => { const b = back; back = null; if (b) select(b); });
-    }
-    chip.innerHTML = `${icon('arrow-left')}<span>Back to ${esc(ws(back).name)}</span>`;
-  } else chip?.remove();
+  // "back to …" after a jump: in the rail, above the gear, so it covers nothing in the panes
+  const chip = $('#ws-back', rail);
+  chip.hidden = !back || !!editing;
+  if (back) chip.innerHTML = `${icon('arrow-left')}<b>${esc(ws(back).name)}</b>`;
 }
 
 // ---- the rail: workspaces, the menu of the one you're in ---------------------------------------------
@@ -267,6 +259,7 @@ function renderRail() {
 function onRail(e) {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.id === 'ws-back') { const to = back; back = null; if (to) select(to); return; }
   if (b.id === 'ws-settings') { select(state.current === 'settings' ? (back ?? state.workspaces[0].id) : 'settings', { remember: state.current !== 'settings' }); return; }
   if (b.dataset.menu) { menuAction(b.dataset.menu); return; }
   const id = b.dataset.ws;

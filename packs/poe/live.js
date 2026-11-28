@@ -7,6 +7,7 @@
 // Searches are kept in the hub's store (live-<game>); at most 5 run at once (as on the trade site).
 
 import { deck } from '/sdk/deckpad.js';
+import * as prefs from './prefs.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -101,7 +102,7 @@ function onMessage(e) {
       if (!visible) st.unseen += fresh.length;
       const it = fresh[0];
       note(`⚡ ${s.label}: ${it.name || it.type} for ${price(it)}`);
-      window.parent.postMessage({ deckpad: 'rumble', left: 0.45, right: 0.45, ms: 180 }, '*');
+      if (prefs.get('liveRumble')) window.parent.postMessage({ deckpad: 'rumble', left: prefs.get('liveStrength'), right: prefs.get('liveStrength'), ms: 180 }, '*');
       badge();
     }
   }
