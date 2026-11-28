@@ -14,12 +14,24 @@ let game = 'poe1';
 let section = 'workspaces';
 let go = () => {};
 let account = null;
-let navButton = 'L5'; // the Deck's hold-to-control button (the screen page tells us)
+// The Deck's back buttons, as the screen page reports them: the hold-to-control button, and which
+// button does each of the pack's actions ({button: action}, after the daemon's checks).
+let deckButtons = null; // {nav, lent, defaults}
+let pending = null;     // a change sent, shown until the Deck answers
+let buttonNote = '';    // what a swap did, said once
+const BUTTONS = ['L4', 'L5', 'R4', 'R5'];
+const ACTIONS = {
+  nav: ['Hold to control the screen', 'While held: the d-pad moves a highlight, A taps, B goes back, the right trackpad points and clicks, L1/R1 change workspace. The game gets nothing meanwhile.'],
+  price: ['Price check', 'The PC copies the item under your cursor; Awakened PoE Trade prices it in the Item view.'],
+  info: ['Item check', 'The same copy, shown as Awakened PoE Trade\'s item check (map mods, crafting).'],
+  travel: ['Travel to hideout', 'The newest live-search hit. When the seller is in demand, press again to go anyway.'],
+};
 
 const SECTIONS = [
   ['workspaces', 'Workspaces'],
   ['account', 'Game & account'],
   ['trade', 'Trade & live search'],
+  ['buttons', 'Deck buttons'],
   ['screen', 'Screen'],
   ['about', 'About'],
 ];
@@ -31,7 +43,11 @@ export function init(el, { variant, open } = {}) {
   root.addEventListener('click', onClick);
   prefs.on(() => render());
   window.addEventListener('message', (e) => {
-    if (e.source === window.parent && e.data?.deckpad === 'deckstate') { navButton = e.data.nav_button; render(); }
+    if (e.source === window.parent && e.data?.deckpad === 'deckstate') {
+      deckButtons = { nav: e.data.nav_button ?? 'L5', lent: e.data.lent ?? {}, defaults: e.data.pack_buttons ?? {} };
+      pending = null;
+      render();
+    }
   });
   if (window.parent !== window) window.parent.postMessage({ deckpad: 'state?' }, '*');
   deck.store.get(`account-${game}`).then((a) => { account = a; render(); }, () => {});
@@ -45,6 +61,51 @@ function row(label, where, control) {
 }
 const toggle = (key, on) => `<button class="st-tog" data-toggle="${key}" aria-pressed="${on}">${on ? 'On' : 'Off'}</button>`;
 const seg = (key, value, options) => `<div class="st-seg">${options.map(([v, l]) => `<button data-seg="${key}" data-v="${esc(JSON.stringify(v))}" aria-pressed="${value === v}">${l}</button>`).join('')}</div>`;
+
+// What each row's button is now: {nav: 'L5', price: 'R4', …, travel: 'off'}.
+function assigned() {
+  if (pending) return pending;
+  const out = { nav: deckButtons.nav };
+  for (const a of actionsOf()) out[a] = Object.keys(deckButtons.lent).find((b) => deckButtons.lent[b] === a) ?? 'off';
+  return out;
+}
+// The pack's actions, in the order Settings lists them (known ones first, then any other the pack has).
+const actionsOf = () => {
+  const have = new Set(Object.values(deckButtons?.defaults ?? {}));
+  return [...Object.keys(ACTIONS).filter((a) => have.has(a)), ...[...have].filter((a) => !ACTIONS[a])];
+};
+const labelOf = (a) => ACTIONS[a]?.[0] ?? a;
+
+function buttonsHTML() {
+  if (window.parent === window) return row('Deck buttons', 'Open DeckPad on the Deck to set them', '');
+  if (!deckButtons) return '<div class="muted">Asking the Deck…</div>';
+  const now = assigned();
+  const defaultOf = (a) => (a === 'nav' ? 'L5' : Object.keys(deckButtons.defaults).find((b) => deckButtons.defaults[b] === a));
+  const free = BUTTONS.filter((b) => !Object.values(now).includes(b));
+  return `<p class="st-intro">The four back buttons. Each does one thing: pick a button another action has and the two swap. A button with nothing on it goes to the game as usual. Kept on the Deck.</p>
+    ${['nav', ...actionsOf()].map((a) => row(labelOf(a), `${ACTIONS[a]?.[1] ?? ''}${defaultOf(a) ? ` Default: ${defaultOf(a)}.` : ''}`,
+      `<div class="st-seg">${[...BUTTONS, 'off'].map((b) => `<button data-btnrow="${esc(a)}" data-btn="${b}" aria-pressed="${now[a] === b}">${b === 'off' ? 'Off' : b}</button>`).join('')}</div>`)).join('')}
+    <div class="st-note" ${buttonNote ? '' : 'hidden'}>${esc(buttonNote)}</div>
+    ${row('Free for the game', free.length ? free.join(', ') : 'none', '<button class="st-btn" data-act="reset-buttons">Defaults</button>')}`;
+}
+
+// Put row on button b: whoever had b gets row's old button (or nothing); the Deck checks it all together.
+function placeButton(rowId, b) {
+  const now = assigned();
+  if (now[rowId] === b) return;
+  const next = { ...now, [rowId]: b };
+  const other = b === 'off' ? null : Object.keys(now).find((k) => k !== rowId && now[k] === b);
+  if (other) next[other] = now[rowId];
+  buttonNote = other ? `${labelOf(other)} ${now[rowId] === 'off' ? 'is off now' : `moved to ${now[rowId]}`} (${b} is ${labelOf(rowId)} now)` : '';
+  sendButtons(next);
+}
+
+function sendButtons(next) {
+  pending = next;
+  const actions = Object.fromEntries(actionsOf().map((a) => [a, next[a] ?? 'off']));
+  window.parent.postMessage({ deckpad: 'set', nav_button: next.nav, button_actions: actions }, '*');
+  render();
+}
 
 function render() {
   if (!root) return;
@@ -67,8 +128,8 @@ function render() {
       ${row('Awakened PoE Trade', 'Its own settings: the gear at the top left of the Item view', '<button class="st-btn" data-go="item">Open</button>')}`,
     screen: () => `
       ${row('Clock', '', seg('clock24', p.clock24, [[true, '14:05'], [false, '2:05 PM']]))}
-      ${row('Hold to control the screen', 'While held, the d-pad moves a highlight (A taps, B goes back), the right trackpad points and clicks, L1/R1 change workspace. The game gets nothing meanwhile. Kept on the Deck. (L4 is also Travel to Hideout for the newest live-search hit: as the hold button, it only holds.)', `<div class="st-seg">${['L4', 'L5', 'off'].map((b) => `<button data-navbtn="${b}" aria-pressed="${navButton === b}">${b === 'off' ? 'Off' : b}</button>`).join('')}</div>`)}
       ${row('Send input to the host', 'DeckPad\'s own Status screen: the controller only reaches the host while DeckPad is open', '<span class="muted">Status tab</span>')}`,
+    buttons: () => buttonsHTML(),
     about: () => `
       ${row('Pack', esc(deck.pack?.id ?? 'poe'), `<span class="muted">${esc(game === 'poe2' ? 'Path of Exile 2' : 'Path of Exile')}</span>`)}
       ${row('Fonts', 'Barlow (SIL Open Font License)', '')}
@@ -86,7 +147,14 @@ async function onClick(e) {
   if (!b || !root.contains(b)) return;
   const d = b.dataset;
   if (d.sec) { section = d.sec; render(); return; }
-  if (d.navbtn) { navButton = d.navbtn; window.parent.postMessage({ deckpad: 'set', nav_button: d.navbtn }, '*'); render(); return; }
+  if (d.btnrow) { placeButton(d.btnrow, d.btn); return; }
+  if (d.act === 'reset-buttons') {
+    const def = { nav: 'L5' };
+    for (const [b, a] of Object.entries(deckButtons?.defaults ?? {})) def[a] = b === 'L5' ? 'off' : b;
+    buttonNote = 'Back to the defaults';
+    sendButtons(def);
+    return;
+  }
   if (d.go) { go(d.go); return; }
   if (d.toggle === 'auto') { workspaces.update((s) => { s.auto.enabled = !s.auto.enabled; }); render(); return; }
   if (d.toggle) { prefs.set(d.toggle, !prefs.get(d.toggle)); return; }

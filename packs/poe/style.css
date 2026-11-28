@@ -91,6 +91,9 @@ body.editing main > .tab { visibility: hidden; }
 .st-seg { display: flex; gap: 2px; }
 .st-seg button { min-height: var(--hit-min); padding: 0 16px; font: 600 var(--t-xs)/1 var(--f-ui); color: var(--ink-2); }
 .st-seg button[aria-pressed=true] { border-color: var(--sel); color: var(--sel); }
+.st-intro { margin: 0 0 6px; color: var(--ink-2); font-size: var(--t-xs); line-height: 1.35; max-width: 70ch; }
+.st-note { margin: 10px 0 2px; padding: 10px 14px; border: 1px solid var(--caution); border-radius: var(--r-ctl); color: var(--caution); font: 600 var(--t-xs) var(--f-ui); }
+.st-seg button[data-btn] { min-width: 64px; }
 .st-btn { min-height: var(--hit-min); padding: 0 20px; font: 600 var(--t-xs)/1 var(--f-ui); }
 
 /* session: the area you're in, the map run, the session's facts, the maps you ran */

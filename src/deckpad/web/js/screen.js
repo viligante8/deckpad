@@ -88,7 +88,8 @@ link.on('state', (msg) => { state = msg.state; renderStatus(); sendDeckState(); 
 // The daemon's settings a pack shows in its own Settings (the hold-to-control button).
 function sendDeckState() {
   const frame = $('#companion iframe');
-  if (frame && shownUrl) frame.contentWindow.postMessage({ deckpad: 'deckstate', nav_button: state.nav_button ?? 'L5' }, new URL(shownUrl).origin);
+  if (frame && shownUrl) frame.contentWindow.postMessage({ deckpad: 'deckstate', nav_button: state.nav_button ?? 'L5',
+    button_actions: state.button_actions ?? {}, pack_buttons: state.pack_buttons ?? {}, lent: state.lent ?? {} }, new URL(shownUrl).origin);
 }
 link.on('devices', (msg) => { devices = msg.devices; touchInfo = msg.devices.touch; });
 link.on('sys', (msg) => { sys = msg; usb = msg.usb; net = msg.net; ble = msg.ble; renderStatus(); renderKeysState(); });
@@ -401,9 +402,12 @@ window.addEventListener('message', (e) => {
   } else if (d.deckpad === 'lab' && d.cmd && typeof d.cmd === 'object') {
     // The lab agent (screen.qml): the day's labyrinth layouts from poelab, read as the browser view would.
     console.info(`deckpad:lab ${JSON.stringify(d.cmd)}`);
-  } else if (d.deckpad === 'set' && typeof d.nav_button === 'string') {
-    // The pack's Settings: which button hands the controls to the screen.
-    link.send({ t: 'set', nav_button: d.nav_button });
+  } else if (d.deckpad === 'set' && (typeof d.nav_button === 'string' || (d.button_actions && typeof d.button_actions === 'object'))) {
+    // The pack's Settings: the Deck's buttons (the hold-to-control one, and which does each of the pack's
+    // actions). The daemon checks them together and refuses a button doing two things; the page then
+    // hears the state as it is, changed or not.
+    link.send({ t: 'set', ...(typeof d.nav_button === 'string' ? { nav_button: d.nav_button } : {}), ...(d.button_actions ? { button_actions: d.button_actions } : {}) });
+    setTimeout(sendDeckState, 400);
   } else if (d.deckpad === 'state?') {
     sendDeckState();
   } else if (d.deckpad === 'rumble') {

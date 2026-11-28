@@ -32,6 +32,11 @@ BRIDGE_WHEN = ("app", "always")
 # tap, the right trackpad as a pointer): the page reads the controller frames itself; the host gets a
 # neutral report and nothing more until it's let go.
 NAV_BUTTONS = ("L4", "L5", "R4", "R5", "off")
+# The back buttons a game pack can take for its actions (pack.json "buttons": price check, travel…). Which
+# button does what is yours to choose (button_actions: action → button or "off", kept on the Deck); the
+# pack's own choice holds for any action you haven't moved. One button does one thing: the hold button
+# first, then the actions you placed, then the pack's defaults where their button is still free.
+PACK_BUTTONS = ("L4", "L5", "R4", "R5")
 MAX_RUMBLE_MS = 3000
 # Macros only go to the host while one of these is the Mac's front app, when the companion
 # reports it, so a tap can't type "/exit⏎" into a terminal. No report (no companion): allowed.
@@ -65,6 +70,25 @@ class Rate:
         self.per_second = round(self.count / (now - self._t), 1)
         self.count, self._t = 0, now
         return self.per_second
+
+
+def check_button_actions(actions: object, nav_button: str) -> dict[str, str]:
+    """{action: button | "off"}, each button at most once and never the hold button. Raises ValueError."""
+    if not isinstance(actions, dict) or len(actions) > 16:
+        raise ValueError("button_actions must be an object of action → button")
+    out: dict[str, str] = {}
+    used: dict[str, str] = {}
+    for action, b in actions.items():
+        if not isinstance(action, str) or not 0 < len(action) <= 32 or b not in (*PACK_BUTTONS, "off"):
+            raise ValueError(f"button_actions: {action!r} → {b!r} isn't one of {PACK_BUTTONS} or off")
+        if b != "off":
+            if b == nav_button:
+                raise ValueError(f"{b} is the hold-to-control button")
+            if b in used:
+                raise ValueError(f"{b} can't do both {used[b]} and {action}")
+            used[b] = action
+        out[action] = b
+    return out
 
 
 class Daemon:
@@ -105,6 +129,11 @@ class Daemon:
         self.macro_profile = self.settings["macro_profile"] or self.macros[0]["id"]
         self.bridge_when = self.settings["bridge_when"] if self.settings["bridge_when"] in BRIDGE_WHEN else "app"
         self.nav_button = self.settings["nav_button"] if self.settings["nav_button"] in NAV_BUTTONS else "L5"
+        try:
+            self.button_actions = check_button_actions(self.settings["button_actions"] or {}, self.nav_button)
+        except ValueError as e:
+            log.warning("ignoring the saved button actions: %s", e)
+            self.button_actions = {}
         self._nav = False
 
     # ---- inputs ---------------------------------------------------------------------------
@@ -120,7 +149,7 @@ class Daemon:
             # Steam switches the IMU off whenever nothing it runs uses gyro; switch it back on.
             self._last_imu_cmd = time.monotonic()
             self.controller.send_feature(report.imu_command(True))
-        lent = self.screen["companion"]["buttons"] if self.clients else None
+        lent = self.lent_buttons() if self.clients else None
         forwarding = self.forwarding()
         if not lent and not (forwarding and self.source == "deck"):
             return
@@ -143,6 +172,24 @@ class Daemon:
             pad = dataclasses.replace(pad, buttons=pad.buttons - lent.keys())
         if forwarding and self.source == "deck":
             self._submit(pad)
+
+    def lent_buttons(self) -> dict[str, str]:
+        """Which back button does which of the pack's actions now ({button: action}); see PACK_BUTTONS."""
+        defaults = self.screen["companion"].get("buttons") or {}
+        mine = getattr(self, "button_actions", {}) or {}
+        taken = {self.nav_button} if self.nav_button != "off" else set()
+        out: dict[str, str] = {}
+        actions = list(dict.fromkeys(defaults.values()))
+        for action in actions:  # placed by you
+            b = mine.get(action)
+            if b in PACK_BUTTONS and b not in taken:
+                out[b] = action
+                taken.add(b)
+        for b, action in defaults.items():  # the pack's choice, for the rest
+            if action not in mine and b in PACK_BUTTONS and b not in taken:
+                out[b] = action
+                taken.add(b)
+        return out
 
     def _on_touch(self, contacts: list[dict], ts: float) -> None:
         self.rates["touch"].tick()
@@ -204,7 +251,8 @@ class Daemon:
     def _state(self) -> dict:
         return {"bridge": self.bridge_enabled, "source": self.source, "imu": self.imu,
                 "bridge_when": self.bridge_when, "app_active": any(self.app_clients.values()), "forwarding": self.forwarding(),
-                "nav_button": self.nav_button}
+                "nav_button": self.nav_button, "button_actions": getattr(self, "button_actions", {}),
+                "pack_buttons": self.screen["companion"].get("buttons") or {}, "lent": self.lent_buttons()}
 
     def info(self) -> dict:
         return {
@@ -282,11 +330,14 @@ class Daemon:
             self.settings.update(bridge_when=self.bridge_when)
             if before and not self.forwarding():
                 self._send_report(gamepad.pack(gamepad.NEUTRAL))
-        if "nav_button" in cmd:
-            if cmd["nav_button"] not in NAV_BUTTONS:
+        if "nav_button" in cmd or "button_actions" in cmd:
+            # Checked together: one button, one thing (the hold button and the pack's actions).
+            nav = cmd.get("nav_button", self.nav_button)
+            if nav not in NAV_BUTTONS:
                 raise ValueError(f"nav_button must be one of {NAV_BUTTONS}")
-            self.nav_button = cmd["nav_button"]
-            self.settings.update(nav_button=self.nav_button)
+            actions = check_button_actions(cmd["button_actions"] if "button_actions" in cmd else self.button_actions, nav)
+            self.nav_button, self.button_actions = nav, actions
+            self.settings.update(nav_button=nav, button_actions=actions)
         if "bridge" in cmd:
             self.bridge_enabled = bool(cmd["bridge"])
             if not self.bridge_enabled:
@@ -316,8 +367,11 @@ class Daemon:
         cmd = {k: v for k, v in cmd.items() if k not in ("t", "host")}
         if not cmd:
             return self.screen
+        before = self.screen["companion"].get("buttons")
         self.screen = screen.apply(self.screen, cmd)
         self._broadcast({"t": "screen", "screen": self.screen})
+        if self.screen["companion"].get("buttons") != before:  # a pack with other actions: Settings shows them
+            self._broadcast({"t": "state", "state": self._state()})
         return self.screen
 
     async def _set_gadget(self, on: bool) -> None:

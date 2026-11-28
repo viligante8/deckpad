@@ -314,6 +314,12 @@ companion pushes from the Mac over the cable.
     `xml` command), never by importing again. What caused it: the worker replayed its last import on every start, and each page
     reload re-imported, the 429 included; restarts and test reloads during a lockout took it from 5 to 56 minutes. The browser
     views can't be gated (tunnels); the trade agent paces itself from GGG's headers.
+41. **The back buttons are the owner's to place** (2026-11-28, "all mappable events have settings entries… duplicates can't
+    exist"): Settings → Deck buttons lists the hold button and every action the pack lends (pack.json `buttons` are only its
+    defaults). The daemon keeps `button_actions` (action → button or off) next to `nav_button` and checks them together
+    (`check_button_actions`: one button, one thing; never the hold button); `lent_buttons()` gives the hold button first, your
+    placements next, the pack's defaults where still free. Picking a taken button swaps the two and says so. Found on the way:
+    the hold button was L4, so Travel (default L4) had no button; it's on L5 now.
 
 ## Roadmap (next steps in order)
 
