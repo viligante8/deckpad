@@ -650,3 +650,10 @@ button.primary { background: var(--gold); border-color: var(--gold); color: var(
 .tab[data-tab=live][data-size=strip] .item-empty { flex-direction: row; align-items: baseline; max-width: none; margin: auto 0; gap: 16px; text-align: left; font-size: var(--t-xs); }
 .tab[data-tab=live][data-size=strip] .item-empty b { font-size: var(--t-m); white-space: nowrap; }
 .tab[data-tab=live][data-size=strip] .item-empty .muted { display: none; }
+
+/* hold-to-control (nav.js): the highlight, the trackpad's pointer, the hint */
+.nav-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.nav-ring { position: absolute; border: 3px solid var(--sel); border-radius: var(--r-ctl); box-shadow: 0 0 0 3px #06222baa, 0 0 18px #5ccbe866; transition: left .08s, top .08s, width .08s, height .08s; }
+.nav-ptr { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 3px solid var(--sel); background: #5ccbe833; }
+.nav-hint { position: absolute; left: calc(var(--rail) + 12px); top: 10px; padding: 8px 14px; background: var(--bg); border: 1px solid var(--sel); color: var(--sel); font: 600 var(--t-xs)/1 var(--f-ui); }
+body.nav-on .rail { box-shadow: inset -3px 0 0 var(--sel); }

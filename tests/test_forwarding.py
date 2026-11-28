@@ -10,6 +10,7 @@ def daemon(bridge=True, when="app"):
     d = Daemon.__new__(Daemon)  # no devices: only the forwarding state
     d.bridge_enabled, d.bridge_when, d.source, d.imu = bridge, when, "deck", True
     d.clients, d.app_clients = set(), {}
+    d.nav_button, d._nav = "L5", False
     d.sent = []
     d._send_report = d.sent.append
     return d

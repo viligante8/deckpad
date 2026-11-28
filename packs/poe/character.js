@@ -25,7 +25,7 @@ import * as build from './build.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const REFRESH_AFTER = 5 * 60_000; // a full import when the tab opens with an older one
+const REFRESH_AFTER = 30 * 60_000; // a full import when the page opens with an older one (a reload reuses the worker's)
 const GEAR_FRESH = 45_000;         // gear older than this is fetched again before comparing an item
 const ZONE_GEAR = 60_000;          // ...and on a zone change
 const LEVEL_FULL = 120_000;        // a level up re-imports the tree too, at most this often
@@ -47,6 +47,7 @@ let files = null;          // PoB builds on the PC
 let folder = null;         // the picker's folder
 let logCharacter = null;   // from the game's log
 let onChange = () => {};
+let blockedUntil = 0;       // pathofexile.com said we're rate limited: no automatic requests until then
 let onTrade = null;        // (text, label): Awakened PoE Trade's price check for an item (the Item tab)
 const listeners = [];
 
@@ -165,6 +166,7 @@ async function fileStamp(f) {
 // Your character's gear (or all of it) fetched again into the build as it is.
 export async function freshen(what = 'items') {
   if (!sheets.me) return false;
+  if (Date.now() < blockedUntil) return false;
   if (game === 'poe2') {
     // Saved again in PoB PoE2 on the PC? Load it again.
     const stamp = src.meFile ? await fileStamp(src.meFile) : null;
@@ -184,7 +186,7 @@ export async function freshen(what = 'items') {
     } catch (e) {
       // The hub's PoB lost the import (it restarted): import again.
       if (/nothing imported/.test(e.message)) { busy.me = null; await loadMe(false); return true; }
-      error = e.message;
+      error = rateLimited(e.message) ?? e.message;
       return false;
     } finally {
       busy.me = null;
@@ -200,6 +202,15 @@ export function gearAge() { return sheets.me ? Date.now() - sheetAt.me : null; }
 
 // ---- loading ---------------------------------------------------------------------------------------
 
+// pathofexile.com's character requests are limited per address (15 a minute, 90 per 30 minutes). A
+// refusal stops every automatic request here for the wait it names (or 6 minutes).
+function rateLimited(msg) {
+  if (!/\b429\b|rate.?limit|too many requests/i.test(msg)) return null;
+  const secs = Number(/(\d+)\s*s(ec|econds)?\b/i.exec(msg)?.[1]) || 360;
+  blockedUntil = Date.now() + secs * 1000;
+  return `pathofexile.com is limiting requests: trying again after ${new Date(blockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
 async function currentCharacter() {
   if (logCharacter) return logCharacter;
   const list = await characters();
@@ -212,6 +223,7 @@ async function characters() {
   if (!src.account) throw new Error('Set your account first (Builds…)');
   const r = await deck.fetch(`https://www.pathofexile.com/character-window/get-characters?accountName=${encodeURIComponent(src.account)}&realm=${game === 'poe2' ? 'poe2' : 'pc'}`);
   const data = await r.json().catch(() => null);
+  if (r.status === 429) throw new Error(`429: rate limited for ${r.headers.get('Retry-After') ?? 360} s`);
   if (!r.ok || !Array.isArray(data)) throw new Error(`Couldn't list ${src.account}'s characters: is the profile's Characters tab public?`);
   chars = data;
   return chars;
@@ -241,6 +253,7 @@ async function loadGuide() {
 // You into the "me" worker: your character (Me), or your character inside the guide (Me in guide).
 async function loadMe(manual) {
   if (busy.me) return;
+  if (!manual && Date.now() < blockedUntil) return;
   error = null;
   try {
     if (game === 'poe2') {
@@ -268,7 +281,7 @@ async function loadMe(manual) {
     configStale('me');
     await save();
   } catch (e) {
-    error = e.message;
+    error = rateLimited(e.message) ?? e.message;
   } finally {
     busy.me = null;
     render();

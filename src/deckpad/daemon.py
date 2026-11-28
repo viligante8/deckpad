@@ -28,6 +28,10 @@ SOURCES = ("deck", "steam")
 # When input goes to the host: "app" only while DeckPad's screen app is open and in front (so using the
 # Deck itself, Steam's menus or another game, doesn't also drive the host), "always" whenever it's on.
 BRIDGE_WHEN = ("app", "always")
+# Held, this button turns the controls to the screen app instead of the host (d-pad and A/B to move and
+# tap, the right trackpad as a pointer): the page reads the controller frames itself; the host gets a
+# neutral report and nothing more until it's let go.
+NAV_BUTTONS = ("L4", "L5", "R4", "R5", "off")
 MAX_RUMBLE_MS = 3000
 # Macros only go to the host while one of these is the Mac's front app, when the companion
 # reports it, so a tap can't type "/exit⏎" into a terminal. No report (no companion): allowed.
@@ -100,6 +104,8 @@ class Daemon:
             self.macros = macros.defaults()
         self.macro_profile = self.settings["macro_profile"] or self.macros[0]["id"]
         self.bridge_when = self.settings["bridge_when"] if self.settings["bridge_when"] in BRIDGE_WHEN else "app"
+        self.nav_button = self.settings["nav_button"] if self.settings["nav_button"] in NAV_BUTTONS else "L5"
+        self._nav = False
 
     # ---- inputs ---------------------------------------------------------------------------
 
@@ -119,6 +125,14 @@ class Daemon:
         if not lent and not (forwarding and self.source == "deck"):
             return
         state = report.parse(raw)
+        nav = self.nav_button != "off" and self.nav_button in state.buttons and any(self.app_clients.values())
+        if nav != self._nav:
+            self._nav = nav
+            if nav and forwarding:
+                self._send_report(gamepad.pack(gamepad.NEUTRAL))  # the character stops while you use the screen
+            self._broadcast({"t": "nav", "on": nav})
+        if nav:
+            return
         pad = gamepad.from_deck(state)
         if lent:
             # Buttons lent to the companion page: tell it about presses, keep them from the host.
@@ -137,7 +151,7 @@ class Daemon:
     def _on_steampad(self, keys: frozenset[str], axes: dict[str, int], ts: float) -> None:
         self.rates["steampad"].tick()
         self._broadcast({"t": "steampad", "ts": ts, "keys": sorted(keys), "axes": axes}, droppable=True)
-        if self.forwarding() and self.source == "steam":
+        if self.forwarding() and self.source == "steam" and not self._nav:
             self._submit(gamepad.from_x360(keys, axes))
 
     def forwarding(self) -> bool:
@@ -189,7 +203,8 @@ class Daemon:
 
     def _state(self) -> dict:
         return {"bridge": self.bridge_enabled, "source": self.source, "imu": self.imu,
-                "bridge_when": self.bridge_when, "app_active": any(self.app_clients.values()), "forwarding": self.forwarding()}
+                "bridge_when": self.bridge_when, "app_active": any(self.app_clients.values()), "forwarding": self.forwarding(),
+                "nav_button": self.nav_button}
 
     def info(self) -> dict:
         return {
@@ -267,6 +282,11 @@ class Daemon:
             self.settings.update(bridge_when=self.bridge_when)
             if before and not self.forwarding():
                 self._send_report(gamepad.pack(gamepad.NEUTRAL))
+        if "nav_button" in cmd:
+            if cmd["nav_button"] not in NAV_BUTTONS:
+                raise ValueError(f"nav_button must be one of {NAV_BUTTONS}")
+            self.nav_button = cmd["nav_button"]
+            self.settings.update(nav_button=self.nav_button)
         if "bridge" in cmd:
             self.bridge_enabled = bool(cmd["bridge"])
             if not self.bridge_enabled:

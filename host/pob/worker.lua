@@ -170,6 +170,10 @@ local function download(url, params)
 	local body, head = read(bodyFile), read(headFile)
 	if postFile then os.remove(postFile) end
 	local code = tonumber(status:match("(%d+)$"))
+	if code == 429 then
+		-- rate limited: say for how long, so the Deck waits instead of asking again
+		return body, "Response code: 429 (rate limited, retry after " .. (head:match("[Rr]etry%-[Aa]fter:%s*(%d+)") or "360") .. " s)", head
+	end
 	if code ~= 200 then return body, (code and code > 0) and ("Response code: " .. code) or ("curl: " .. status), head end
 	if #body == 0 then return body, "No data returned", head end
 	return body, nil, head

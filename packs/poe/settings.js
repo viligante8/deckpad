@@ -14,6 +14,7 @@ let game = 'poe1';
 let section = 'workspaces';
 let go = () => {};
 let account = null;
+let navButton = 'L5'; // the Deck's hold-to-control button (the screen page tells us)
 
 const SECTIONS = [
   ['workspaces', 'Workspaces'],
@@ -29,6 +30,10 @@ export function init(el, { variant, open } = {}) {
   go = open ?? go;
   root.addEventListener('click', onClick);
   prefs.on(() => render());
+  window.addEventListener('message', (e) => {
+    if (e.source === window.parent && e.data?.deckpad === 'deckstate') { navButton = e.data.nav_button; render(); }
+  });
+  if (window.parent !== window) window.parent.postMessage({ deckpad: 'state?' }, '*');
   deck.store.get(`account-${game}`).then((a) => { account = a; render(); }, () => {});
   render();
 }
@@ -62,6 +67,7 @@ function render() {
       ${row('Awakened PoE Trade', 'Its own settings: the gear at the top left of the Item view', '<button class="st-btn" data-go="item">Open</button>')}`,
     screen: () => `
       ${row('Clock', '', seg('clock24', p.clock24, [[true, '14:05'], [false, '2:05 PM']]))}
+      ${row('Hold to control the screen', 'While held, the d-pad moves a highlight (A taps, B goes back), the right trackpad points and clicks, L1/R1 change workspace. The game gets nothing meanwhile. Kept on the Deck.', `<div class="st-seg">${['L4', 'L5', 'off'].map((b) => `<button data-navbtn="${b}" aria-pressed="${navButton === b}">${b === 'off' ? 'Off' : b}</button>`).join('')}</div>`)}
       ${row('Send input to the host', 'DeckPad\'s own Status screen: the controller only reaches the host while DeckPad is open', '<span class="muted">Status tab</span>')}`,
     about: () => `
       ${row('Pack', esc(deck.pack?.id ?? 'poe'), `<span class="muted">${esc(game === 'poe2' ? 'Path of Exile 2' : 'Path of Exile')}</span>`)}
@@ -80,6 +86,7 @@ async function onClick(e) {
   if (!b || !root.contains(b)) return;
   const d = b.dataset;
   if (d.sec) { section = d.sec; render(); return; }
+  if (d.navbtn) { navButton = d.navbtn; window.parent.postMessage({ deckpad: 'set', nav_button: d.navbtn }, '*'); render(); return; }
   if (d.go) { go(d.go); return; }
   if (d.toggle === 'auto') { workspaces.update((s) => { s.auto.enabled = !s.auto.enabled; }); render(); return; }
   if (d.toggle) { prefs.set(d.toggle, !prefs.get(d.toggle)); return; }

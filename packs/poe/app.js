@@ -10,6 +10,7 @@ import * as live from './live.js';
 import * as workspaces from './workspaces.js';
 import * as settingsView from './settings.js';
 import * as prefs from './prefs.js';
+import './nav.js';
 import { EUI, PACK } from './shared.js';
 import { keyboard } from './keyboard.js';
 

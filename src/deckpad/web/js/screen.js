@@ -84,7 +84,12 @@ link.on('hello', (msg) => {
 link.on('keys', (msg) => { keys = msg.keys; renderKeysState(); if (!sameProfiles()) renderKeys(); });
 link.on('keys_done', (msg) => flash(msg.name, msg.error ? 'bad' : 'good', msg.error));
 link.on('error', (msg) => { if (pendingKey) { flash(pendingKey, 'bad', msg.error); pendingKey = null; } });
-link.on('state', (msg) => { state = msg.state; renderStatus(); });
+link.on('state', (msg) => { state = msg.state; renderStatus(); sendDeckState(); });
+// The daemon's settings a pack shows in its own Settings (the hold-to-control button).
+function sendDeckState() {
+  const frame = $('#companion iframe');
+  if (frame && shownUrl) frame.contentWindow.postMessage({ deckpad: 'deckstate', nav_button: state.nav_button ?? 'L5' }, new URL(shownUrl).origin);
+}
 link.on('devices', (msg) => { devices = msg.devices; touchInfo = msg.devices.touch; });
 link.on('sys', (msg) => { sys = msg; usb = msg.usb; net = msg.net; ble = msg.ble; renderStatus(); renderKeysState(); });
 link.on('ble', (msg) => { ble = msg.ble; renderStatus(); });
@@ -99,11 +104,47 @@ link.on('action', (msg) => {
   if (!frame || !shownUrl) return;
   frame.contentWindow.postMessage({ deckpad: 'button', action: msg.action, button: msg.button }, new URL(shownUrl).origin);
 });
+// Hold-to-control (the daemon's nav_button, L5 by default): while it's held, the controls drive the
+// pack on screen instead of the host. Presses and the right trackpad go to the pack as {deckpad: 'nav'}.
+let navOn = false;
+let navHeld = new Set();
+let navPtrAt = 0;
+let navScrollAt = 0;
+const NAV_KEYS = ['DPAD_UP', 'DPAD_DOWN', 'DPAD_LEFT', 'DPAD_RIGHT', 'A', 'B', 'X', 'Y', 'L1', 'R1', 'RPAD_CLICK', 'LPAD_CLICK', 'MENU', 'VIEW'];
+function navSend(ev) {
+  const frame = $('#companion iframe');
+  if (frame && shownUrl && current === 'companion') frame.contentWindow.postMessage({ deckpad: 'nav', ...ev }, new URL(shownUrl).origin);
+}
+link.on('nav', (msg) => {
+  navOn = !!msg.on;
+  navHeld = new Set();
+  navSend({ type: navOn ? 'on' : 'off' });
+});
+function navFrame(st) {
+  for (const k of NAV_KEYS) {
+    const down = st.pressed.has(k);
+    if (down && !navHeld.has(k)) navSend({ type: 'press', button: k });
+    if (down) navHeld.add(k); else navHeld.delete(k);
+  }
+  const now = performance.now();
+  // the right trackpad as a small map of the screen (x right, y up on the pad)
+  if (now - navPtrAt > 16) {
+    navPtrAt = now;
+    const touch = st.pressed.has('RPAD_TOUCH');
+    navSend({ type: 'pointer', touch, x: (st.v.rpad_x + 32768) / 65535, y: 1 - (st.v.rpad_y + 32768) / 65535 });
+  }
+  // the left stick scrolls whatever is under the pointer or the highlight
+  if (now - navScrollAt > 33 && Math.abs(st.v.ly) > 6000) {
+    navScrollAt = now;
+    navSend({ type: 'scroll', dy: -st.v.ly / 32768 });
+  }
+}
 link.on('frame', (f) => {
   if (f.kind !== FRAME_CONTROLLER || !layout) return;
   const st = layout.parse(f.bytes);
   if (st.type !== 0x09) return;
   deck = st;
+  if (navOn) navFrame(st);
   pressureMax = Math.max(pressureMax, st.v.lpad_pressure, st.v.rpad_pressure);
 });
 link.on('touch', (msg) => {
@@ -357,6 +398,11 @@ window.addEventListener('message', (e) => {
   } else if (d.deckpad === 'trade' && d.cmd && typeof d.cmd === 'object') {
     // The trade agent (screen.qml): live searches, signed in as the browser view is.
     console.info(`deckpad:trade ${JSON.stringify(d.cmd)}`);
+  } else if (d.deckpad === 'set' && typeof d.nav_button === 'string') {
+    // The pack's Settings: which button hands the controls to the screen.
+    link.send({ t: 'set', nav_button: d.nav_button });
+  } else if (d.deckpad === 'state?') {
+    sendDeckState();
   } else if (d.deckpad === 'rumble') {
     // A short buzz of the Deck's own controller (a live search hit).
     const v = (x) => Math.round(Math.min(1, Math.max(0, Number(x) || 0)) * 65535);
