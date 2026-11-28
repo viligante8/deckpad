@@ -1,5 +1,5 @@
 // Your build (the guide you follow, usually with trees and skill sets by level): one per game, shared by
-// every tab that works from it. The Character tab calculates it (Guide, Me in guide), the Leveling tab
+// every tab that works from it. The Character tab calculates it (Guide, and Me inside it), the Leveling tab
 // follows it. Picking a build anywhere (the Character tab's Builds…, the Leveling tab, a copied link)
 // changes it everywhere.
 //

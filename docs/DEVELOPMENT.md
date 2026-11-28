@@ -255,7 +255,7 @@ companion pushes from the Mac over the cable.
     `cmd`'s quoting eats `'...'` and `$`.
     to see what the Mac's Bluetooth stack does (scans, HID, connection intervals).
 24. **An account import has no PoB configuration** (enemy, charges, buffs): the same character showed 84k Hit DPS
-    alone and 266k imported into its guide build (whose config it keeps). Compare like with like ("Me in guide").
+    alone and 266k imported into its guide build (whose config it keeps). Compare like with like: since 2026-11-28 "Me" is always imported into the guide when there is one (the owner saw no use for the plain import).
 25. **Client.txt holds older sessions**: other characters, earlier runs. Replaying it into exile-leveling's route
     would advance it on old areas, so the Leveling tab only feeds lines newer than the last it saw, and a new build
     starts from the newest line (log times are the PC's local time: never compare them with `Date.now()`).
@@ -370,7 +370,7 @@ renders at 1280×800), not yet by hand on the Deck:
   tree viewer) in a frame, laid out for the Deck; its auto-progress WebSocket is replaced by the pack's log lines
   (feeding act 1 areas moved the route as expected). Its copy-to-clipboard (gem search strings) pastes into the
   game's search on the PC (Ctrl+F, Ctrl+V). Tree data: exile-leveling's seeding for the newest 3 versions.
-- One build per game (`build.js`, hub store `build-poe1`): the Character tab's Guide / Me in guide and the Leveling
+- One build per game (`build.js`, hub store `build-poe1`): the Character tab's Guide / Me and the Leveling
   tab both work from it; picking it anywhere (or "Use this build" on a copied link) changes it everywhere.
 - Your gear is fetched again (PoB's own items download, ~1.2 s) before comparing a copied item when it's over 45 s
   old, and on zone changes after a minute; a level up re-imports the tree too. pathofexile.com's limits
@@ -398,7 +398,7 @@ renders at 1280×800), not yet by hand on the Deck:
   `packs/poe/engine` (`APT_DIR=… OUT_DIR=../../poe2/apt`); it mounts, loads PoE 2's leagues. `packs/poe2/tests/ee2-ui.html`.
 - Character: Path of Building PoE2 (`~/dev/PathOfBuilding-PoE2`) through the same worker (4 s to start and load).
   **PoE 2 characters are only on GGG's OAuth API** (`character-window` ignores `realm=poe2` and returns PoE 1's),
-  so "Me" is a PoB file marked as yours, reloaded when it changes; no "Me in guide". DeckPad registering its own
+  so "Me" is a PoB file marked as yours, reloaded when it changes; not imported into the guide. DeckPad registering its own
   OAuth app with GGG would fix it (PoB PoE2's tokens in its Settings.xml must not be used).
 - Leveling: Exile-UI's own PoE 2 guide (`guide.js`, its rules ported) with its zone layouts (`layouts.js`); feeding
   `G1_town` then `G1_2` moved it two pages and showed Clearfell's layouts. Your level against the area's uses its rule.
@@ -466,7 +466,7 @@ tabs", "the poelab tab… nested in the main window", "live searches on the deck
 guide to buy (maxroll)", "passive tree for the guide im following is a must… more pob features". Not wanted: a death recap,
 crafting hints.
 - The hub runs **two PoB workers per game** (`?slot=me|guide`, `~/.deckpad/data/pob/poe1` and `poe1-guide`): "me" holds your
-  character (Me, or Me in guide), "guide" the guide. The Character tab switches between them instantly, copied items always
+  character (inside the guide when there is one), "guide" the guide. The Character tab switches between them instantly, copied items always
   compare against you (before, they compared against whatever the tab showed), and both feed the tree.
 - **Passive tree** (`leveling-engine/deck/DeckTree.tsx`, exile-leveling's tree data, SVG and delta; d3-zoom for touch): the
   guide's tree against yours, green to take, blue both, red to respec; the next points numbered from where you are (nearest

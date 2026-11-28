@@ -1,17 +1,18 @@
 // The Character tab: your character and your build guide, calculated by Path of Building (pob.js).
 //
-//   Me            your character, imported from pathofexile.com the way PoB's Import tab does it
-//   Guide         your build (build.js, shared with the Leveling tab): a PoB file on the PC or a copied link
-//   Me in guide   your character imported into the guide (PoB's import into a build), so it keeps the
-//                 guide's configuration (enemy, charges, buffs): its numbers compare with the guide's
+//   Me      your character, imported from pathofexile.com the way PoB's Import tab does it. With a guide
+//           (PoE 1), it's imported into the guide (PoB's import into a build), so it keeps the guide's
+//           configuration (enemy, charges, buffs) and main skill: its numbers compare with the guide's.
+//           (A plain import was a third choice until 2026-11-28; the owner saw no use for it.)
+//   Guide   your build (build.js, shared with the Leveling tab): a PoB file on the PC or a copied link
 //
-// The hub keeps two Path of Building workers, so both stay loaded at once: "me" holds your character (Me,
-// or Me in guide), "guide" the guide. Switching between them is instant, copied items (the Item tab)
+// The hub keeps two Path of Building workers, so both stay loaded at once: "me" holds your character,
+// "guide" the guide. Switching between them is instant, copied items (the Item tab)
 // always compare against you, and the Tree view compares the guide's tree with yours.
 //
 // PoE 2: pathofexile.com shows PoE 2 characters only through GGG's OAuth API (PoB PoE2 signs in with its own
 // app), so "Me" is a PoB file you mark as yours: import your character in PoB PoE2 on the PC and save, and
-// it's loaded again when the file changes. "Me in guide" needs the account import, so it's PoE 1 only.
+// it's loaded again when the file changes, as it is (importing into the guide needs the account import).
 //
 // The character is the one the game's log names, or the one you last logged in with. Its gear is fetched
 // again when you copy an item or change zone (if it's older than GEAR_FRESH), the whole character on a
@@ -32,7 +33,7 @@ const LEVEL_FULL = 120_000;        // a level up re-imports the tree too, at mos
 
 let game = 'poe1';
 let root = null;
-// mode: what's shown (me, guide, both); meKind: what the "me" worker holds (me or both).
+// mode: what's shown (me, guide); meKind: what the "me" worker holds (me, or both: you inside the guide).
 let src = { mode: null, meKind: 'me', account: null, character: null, meFile: null, meAt: 0 };
 let meStamp = null;        // PoE 2: the "Me" file's mtime when it was loaded
 const sheets = { me: null, guide: null };
@@ -51,13 +52,9 @@ let blockedUntil = 0;       // pathofexile.com said we're rate limited: no autom
 let onTrade = null;        // (text, label): Awakened PoE Trade's price check for an item (the Item tab)
 const listeners = [];
 
-const MODES = { me: 'Me', guide: 'Guide', both: 'Me, guide setup' };
-// What each one is, under the name (the three looked alike).
-const MODE_NOTE = {
-  me: 'Your character from pathofexile.com, with PoB\'s default config',
-  guide: 'The build you follow (Builds… to change it)',
-  both: 'Your character inside the guide\'s PoB file: its config and main skill, so the numbers compare with the guide\'s',
-};
+const MODES = { me: 'Me', guide: 'Guide' };
+// What the "me" worker should hold: you inside the guide when there is one (PoE 1), else you as imported.
+const wantKind = () => (game !== 'poe2' && build.get() ? 'both' : 'me');
 const slotOf = (mode) => (mode === 'guide' ? 'guide' : 'me');
 const shownSlot = () => slotOf(src.mode);
 const shown = () => sheets[shownSlot()];
@@ -91,6 +88,7 @@ export async function init(el, { variant, changed, trade } = {}) {
   src = { ...src, ...((await deck.store.get(`pob-source-${game}`)) ?? {}) };
   delete src.build; // now build.js
   if (!src.meKind) src.meKind = src.mode === 'both' ? 'both' : 'me';
+  if (src.mode === 'both') src.mode = 'me';
   src.account ??= await deck.store.get(`account-${game}`);
   const canMe = () => (game === 'poe2' ? !!src.meFile : !!src.account);
   // The build changed (here, in the Leveling tab, from a copied link): load it, and you into it.
@@ -98,7 +96,7 @@ export async function init(el, { variant, changed, trade } = {}) {
     if (!src.mode) src.mode = 'guide';
     if (view === 'pick') view = 'stats';
     loadGuide();
-    if (src.meKind === 'both' && canMe()) loadMe(false);
+    if (wantKind() === 'both' && canMe()) loadMe(false);
   });
   if (location.hash === '#character/pick') { view = 'pick'; loadPicker(); } // for building and testing
   if (!src.mode) src.mode = canMe() ? 'me' : build.get() ? 'guide' : null;
@@ -112,7 +110,7 @@ export async function init(el, { variant, changed, trade } = {}) {
     // An older hub kept one worker: its build may be the guide, not you (meAt says when you were loaded).
     if (me.status === 'fulfilled' && src.meAt && me.value.name !== build.shortTitle(build.get() ?? {})) {
       setSheet('me', me.value, src.meAt);
-      if (Date.now() - src.meAt > REFRESH_AFTER) loadMe(false);
+      if (Date.now() - src.meAt > REFRESH_AFTER || src.meKind !== wantKind()) loadMe(false);
       else applyOverrides('me');
     } else loadMe(false);
   }
@@ -256,7 +254,7 @@ async function loadGuide() {
   }
 }
 
-// You into the "me" worker: your character (Me), or your character inside the guide (Me in guide).
+// You into the "me" worker: your character, inside the guide when there is one (wantKind).
 async function loadMe(manual) {
   if (busy.me) return;
   if (!manual && Date.now() < blockedUntil) return;
@@ -275,11 +273,13 @@ async function loadMe(manual) {
       busy.me = `Importing ${src.character}…`;
       render();
       const req = { account: src.account, character: src.character, realm: 'pc' };
-      if (src.meKind === 'both' && build.get()) {
+      const kind = wantKind();
+      if (kind === 'both') {
         req.base = await build.source();
         req.baseName = build.shortTitle(build.get());
       }
       setSheet('me', await pob.call('import', req, game, 'me'));
+      src.meKind = kind;
       fullAt = Date.now();
     }
     src.meAt = Date.now();
@@ -336,7 +336,7 @@ export async function compare(text, { onRefresh } = {}) {
 
 // What the Item tab's comparison is against.
 export function summary() {
-  if (sheets.me) return { title: src.character ?? sheets.me.name, mode: MODES[src.meKind] };
+  if (sheets.me) return { title: src.character ?? sheets.me.name, mode: MODES.me };
   if (sheets.guide) return { title: build.shortTitle(build.get()) || 'Build', mode: MODES.guide };
   return null;
 }
@@ -398,13 +398,13 @@ function render() {
   const slot = shownSlot();
   const working = busy[slot] ?? anyBusy();
   const poe2 = game === 'poe2';
-  const modes = [['me', poe2 ? !!src.meFile : !!src.account], ['guide', !!build.get()], ['both', !poe2 && !!src.account && !!build.get()]];
+  const modes = [['me', poe2 ? !!src.meFile : !!src.account], ['guide', !!build.get()]];
   $('#ch-modes', root).innerHTML = modes.filter(([, ok]) => ok).map(([m]) =>
     `<button data-mode="${m}" aria-pressed="${src.mode === m}">${MODES[m]}</button>`).join('');
   $('#ch-name', root).textContent = title();
   const asc = sheet ? (sheet.ascendancy && sheet.ascendancy !== 'None' ? sheet.ascendancy : sheet.className) : '';
   const parts = sheet ? [`${asc} ${sheet.level}`] : [];
-  if (src.mode === 'both' && build.get()) parts.push(`in ${build.shortTitle(build.get())}`);
+  if (src.mode === 'me' && src.meKind === 'both' && build.get()) parts.push(`in the guide's setup`);
   if (sheet && slot === 'me' && sheetAt.me) parts.push(ago(sheetAt.me));
   // What's active in PoB (a loadout, else the tree, skill and item sets when there's a choice): tap for Sets.
   const sets = sheet?.sets;
@@ -416,7 +416,9 @@ function render() {
   const setChip = setLabel || sets?.loadouts?.length ? `<button class="ch-set" data-v="sets">${esc(setLabel || 'Loadouts')} ▾</button>` : '';
   $('#ch-sub', root).innerHTML = setChip + (working ? `<span class="busy">${esc(working)}</span>`
     : error ? `<span class="err">${esc(error)}</span>` : esc(parts.join(' · ')));
-  $('#ch-what', root).textContent = MODE_NOTE[src.mode] ?? '';
+  $('#ch-what', root).textContent = src.mode === 'guide' ? 'The build you follow (Builds… to change it)'
+    : src.mode === 'me' && src.meKind === 'both' ? 'Your gear and tree in the guide\'s PoB setup (its config and main skill), so the numbers compare with the guide\'s'
+    : src.mode === 'me' && game !== 'poe2' ? 'Your character from pathofexile.com (pick a guide to compare in its setup)' : '';
   for (const b of root.querySelectorAll('#ch-nav button')) b.setAttribute('aria-selected', String(b.dataset.v === view));
   $('#ch-pick', root).setAttribute('aria-pressed', String(view === 'pick'));
   const body = $('#ch-body', root);
@@ -732,7 +734,7 @@ async function onBodyClick(e) {
     src.mode = d.mode;
     view = view === 'pick' ? 'stats' : view;
     if (d.mode === 'guide') { if (!sheets.guide) loadGuide(); }
-    else if (src.meKind !== d.mode || !sheets.me) { src.meKind = d.mode; loadMe(false); }
+    else if (src.meKind !== wantKind() || !sheets.me) loadMe(false);
     save();
     render();
     if (view === 'config') loadConfig();
@@ -761,17 +763,16 @@ async function onBodyClick(e) {
     render();
   } else if (d.char) {
     src.character = d.char;
-    src.mode = src.meKind === 'both' && build.get() ? 'both' : 'me';
-    src.meKind = src.mode;
+    src.mode = 'me';
     view = 'stats';
     loadMe(false);
   } else if (d.file) {
-    src.mode = src.mode === 'both' ? 'both' : 'guide';
+    src.mode = 'guide';
     view = 'stats';
     build.set(build.fileBuild(d.file, d.host)); // the listener loads it
   } else if (d.me) {
     src.meFile = { root: 'pob2', path: d.me, host: d.host || null };
-    src.mode = src.meKind = 'me';
+    src.mode = 'me';
     view = 'stats';
     loadMe(true);
   } else if (d.act === 'account') {
