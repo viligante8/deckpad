@@ -136,6 +136,19 @@ func (g *GGG) token() *gggTokenFile {
 	return &t
 }
 
+// signedOut: GGG refused the token (it expired, or GGG revoked it early: seen 2026-11-28, two days
+// into a 28-day sign-in). Forget it, so every page shows the sign-in again instead of an error.
+func (g *GGG) signedOut(t *gggTokenFile) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.tok == nil || g.tok.AccessToken != t.AccessToken {
+		return // already gone, or a new sign-in replaced it meanwhile
+	}
+	log.Printf("ggg: Path of Exile refused the sign-in of %s (401): sign in again", t.Account)
+	g.tok = &gggTokenFile{}
+	os.Remove(filepath.Join(g.dir, "ggg-token.json"))
+}
+
 func (g *GGG) saveToken(t *gggTokenFile) error {
 	g.mu.Lock()
 	g.tok = t
@@ -316,11 +329,7 @@ func (h *Hub) gggAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 502, map[string]string{"error": err.Error()})
 		return
 	}
-	if status == 401 { // expired or revoked
-		g.mu.Lock()
-		g.tok = &gggTokenFile{}
-		g.mu.Unlock()
-		os.Remove(filepath.Join(g.dir, "ggg-token.json"))
+	if status == 401 { // expired or revoked: get dropped the token
 		writeJSON(w, 401, map[string]any{"error": "the Path of Exile sign-in ended: sign in again", "signin": "/ggg/signin"})
 		return
 	}
@@ -378,6 +387,9 @@ func (g *GGG) get(ctx context.Context, t *gggTokenFile, path string, query url.V
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 		resp.Body.Close()
 		g.limits.update(group, policy, resp.Header)
+		if resp.StatusCode == 401 {
+			g.signedOut(t)
+		}
 		if resp.StatusCode != 429 {
 			return body, resp.StatusCode, err
 		}

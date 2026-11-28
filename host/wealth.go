@@ -498,7 +498,7 @@ func (h *Hub) takeSnapshot(ctx context.Context, pack string) error {
 	st.mu.Unlock()
 	if err != nil {
 		log.Printf("wealth %s: %v", pack, err)
-		h.broadcast(pack, "wealth", map[string]any{"busy": false, "error": err.Error()})
+		h.broadcast(pack, "wealth", map[string]any{"busy": false, "error": err.Error(), "signedIn": !errors.Is(err, errNotSignedIn)})
 	} else {
 		h.broadcast(pack, "wealth", map[string]any{"busy": false, "updated": true})
 	}

@@ -53,6 +53,7 @@ export function init(el, { variant, toast, goto: go }) {
   root.addEventListener('click', onClick);
   deck.on('wealth', (w) => {
     status = { ...(status ?? {}), busy: !!w.busy, progress: w.progress ?? '', waitUntil: w.waitUntil ?? null, error: w.error ?? (w.busy ? '' : status?.error) };
+    if (w.signedIn === false) status.signedIn = false; // GGG refused the sign-in during a snapshot
     if (w.updated) load(); else render();
   });
   setInterval(() => { if (root.isConnected && root.offsetParent) render(); }, 30_000); // "3 min ago"
@@ -201,13 +202,20 @@ function render() {
     root.innerHTML = `<div class="item-empty"><b>The pricing worker isn't built on the Mac</b><span>cd host/wealth && cargo build --release</span></div>`;
     return;
   }
-  if (!status.signedIn) { renderSignIn(); return; }
+  // Signed out with nothing kept: the sign-in screen. Signed out with snapshots kept (GGG's sign-in ends
+  // after 28 days, or earlier if GGG revokes it): they stay readable, under a bar to sign in again.
+  const out = !status.signedIn;
+  if (out && !latest && !history.length) { renderSignIn(); return; }
+  const at = latest && new Date(latest.at);
+  const when = at ? `${ago(at / 1000)} (${at.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })})` : '';
   const head = `<nav class="ch-nav wl-nav">${[['overview', 'Overview'], ['items', 'Items'], ['snapshots', 'Snapshots'], ['tabs', 'Stash tabs']]
     .map(([v, l]) => `<button data-v="${v}" aria-selected="${view === v}">${l}</button>`).join('')}
-    <span class="wl-sync">${latest ? `Updated ${ago(Date.parse(latest.at) / 1000)} (${new Date(latest.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}) · every ${status.minutes} min while PoE runs` : ''}</span>
-    <button class="chip btn" data-act="now" ${status.busy ? 'disabled' : ''}>⟳ Update now</button></nav>`;
+    <span class="wl-sync">${latest ? `Updated ${when}${out ? '' : ` · every ${status.minutes} min while PoE runs`}` : ''}</span>
+    ${out ? '' : `<button class="chip btn" data-act="now" ${status.busy ? 'disabled' : ''}>⟳ Update now</button>`}</nav>`;
   // What a running snapshot is doing, on a line of its own (it can be long: a tab's name and a wait).
-  const line = status.busy ? `<div class="wl-progress"><i class="wl-spin"></i><span>${esc(status.progress || 'Updating…')}</span><b id="wl-wait"></b></div>`
+  const line = out ? `<div class="wl-progress wl-reauth"><span><b>Signed out of Path of Exile.</b> This is your stash as of ${when ? `the last update, ${esc(when)}` : 'the last update'}; nothing updates until you sign in again.</span>
+      <button class="ch-btn primary" data-act="signin">Sign in again</button></div>`
+    : status.busy ? `<div class="wl-progress"><i class="wl-spin"></i><span>${esc(status.progress || 'Updating…')}</span><b id="wl-wait"></b></div>`
     : status.error ? `<div class="wl-progress bad"><span>${esc(status.error)}</span></div>` : '';
   const body = view === 'items' ? viewItems() : view === 'tabs' ? viewTabs() : view === 'snapshots' ? viewSnapshots() : viewOverview();
   root.innerHTML = `${head}${line}<div class="wl-body">${body}</div>`;
@@ -349,6 +357,7 @@ function viewSnapshots() {
 }
 
 function viewTabs() {
+  if (!status.signedIn) return '<div class="item-empty"><b>Sign in to choose tabs</b><span>The league and tab list come from Path of Exile.</span></div>';
   if (tabList === null) {
     tabList = 'loading';
     api(`/wealth/tabs?league=${encodeURIComponent(settings.league ?? '')}`).then((t) => { tabList = t; render(); }, (e) => { tabList = { error: e.message }; render(); });
@@ -471,7 +480,7 @@ function waitForSignIn() {
     const s = await api('/wealth/status').catch(() => null);
     if (s?.signedIn || tries > 200) {
       clearInterval(t);
-      if (s?.signedIn) { note('Signed in to Path of Exile'); goto('wealth'); load(); }
+      if (s?.signedIn) { note('Signed in to Path of Exile'); tabList = null; goto('wealth'); load(); }
     }
   }, 3000);
 }

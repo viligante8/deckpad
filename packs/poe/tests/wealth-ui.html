@@ -2,15 +2,17 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Wealth tab with made-up snapshots</title>
+<link rel="stylesheet" href="../theme.css">
 <link rel="stylesheet" href="../style.css">
 <body>
 <main style="padding: 14px; height: 100vh; box-sizing: border-box; display: flex">
-  <section class="tab ch-tab active" style="flex: 1; display: flex"><div class="ch wl" id="wealth"></div></section>
+  <section class="tab ch-tab active" data-size="full" style="inset: 0; display: flex"><div class="ch wl" id="wealth"></div></section>
 </main>
 <script type="module">
 // The Wealth tab (wealth.js) on its own, with the hub's wealth service and store answered here:
 //   http://127.0.0.1:8766/packs/poe/tests/wealth-ui.html            overview
-//   …/wealth-ui.html?view=items | ?view=tabs | ?signin              the other views
+//   …/wealth-ui.html?view=items | ?view=tabs                        the other views
+//   …?signin (signed out, snapshots kept) · ?signin&fresh (signed out, nothing kept)
 const q = new URLSearchParams(location.search);
 const now = Math.floor(Date.now() / 1000);
 const D = 156;
@@ -37,7 +39,7 @@ const top = [
 ];
 const latest = { at: new Date((now - 140) * 1000).toISOString(), league: 'Covens', total: history.at(-1).c, divine: D,
   tabs: tabs.map((t) => ({ ...t, selected: true, readAt: new Date((now - (t.type === 'MapStash' ? 2400 : 140)) * 1000).toISOString() })), values, rows: top, items: 2412 };
-const store = { 'wealth-settings': { league: 'Covens', minutes: 20, goal: { name: 'Mageblood', div: 300 } }, 'wealth-latest': latest, 'wealth-history-covens': history };
+const store = q.has('fresh') ? {} : { 'wealth-settings': { league: 'Covens', minutes: 20, goal: { name: 'Mageblood', div: 300 } }, 'wealth-latest': latest, 'wealth-history-covens': history };
 const signedIn = !q.has('signin');
 const answers = {
   '/wealth/status': () => ({ busy: q.has('busy'), progress: q.has('busy') ? 'Tab 19 of 25: Unique' : '', waitUntil: q.has('busy') ? new Date(Date.now() + 161000).toISOString() : null, error: '', minutes: 20, signedIn, worker: true, last: latest.at }),

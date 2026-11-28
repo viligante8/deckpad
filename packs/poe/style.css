@@ -556,6 +556,9 @@ button.primary { background: var(--gold); border-color: var(--gold); color: var(
 .wl-progress span { flex: 1; min-width: 0; }
 .wl-progress b { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wl-progress.bad { color: var(--bad); border-color: var(--bad); }
+.wl-progress.wl-reauth { border-color: var(--caution); color: var(--ink); padding: 8px 8px 8px 16px; }
+.wl-progress.wl-reauth b { color: var(--caution); white-space: normal; }
+.wl-progress.wl-reauth .ch-btn { flex: none; min-height: 54px; padding: 0 22px; }
 .wl-tab span small { color: var(--text-3); font-size: 12.5px; }
 .wl-tabpick[data-heavy=true] small { color: var(--warn); }
 

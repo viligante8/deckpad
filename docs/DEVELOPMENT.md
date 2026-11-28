@@ -289,6 +289,10 @@ companion pushes from the Mac over the cable.
     ids: validate them as such.
 35. **Headless snapshots stall a fetch started from nested timers**: a tap chain of `setTimeout`s inside `tools/snapshot.swift`'s
     expression left the page's request pending forever, while the hub answered in 0.3 s. Run the taps from one timer.
+36. **GGG can end a sign-in early**: the token from 2026-11-26 (good until 12-24) got 401s from 2026-11-28 15:47 on (cause unknown).
+    Any 401 from GGG now drops the token (`GGG.signedOut`), so the Wealth tab asks to sign in again; it keeps showing the
+    last snapshots under a "Sign in again" bar rather than hiding them. Before, only the packs' `/ggg/api` path dropped it,
+    and snapshots failed every 20 minutes with "not signed in" under a dashboard that still thought it was signed in.
 
 ## Roadmap (next steps in order)
 

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -204,5 +205,31 @@ done
 	}
 	if snap.Total != 570 || len(snap.Rows) != 2 || snap.Items != 57 {
 		t.Errorf("maps valued from the counts: total %v, rows %d, items %d", snap.Total, len(snap.Rows), snap.Items)
+	}
+}
+
+// GGG refusing the token mid-snapshot (revoked early, seen 2026-11-28) ends the sign-in, so the Deck
+// shows "Sign in again" instead of an error under a dashboard that thinks it's signed in.
+func TestWealthRefusedTokenSignsOut(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ggg.json"), []byte(`{"client_id":"a","client_secret":"b","redirect_uri":"https://x/cb","contact":"c"}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "ggg-token.json"), []byte(`{"access_token":"T","expires":"`+time.Now().Add(time.Hour).Format(time.RFC3339)+`"}`), 0o600)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":{"code":2,"message":"Invalid token"}}`, 401)
+	}))
+	defer api.Close()
+	h := &Hub{opt: HubOptions{DataDir: filepath.Join(dir, "data")}, packs: map[string]*Pack{"p": {Manifest: Manifest{ID: "p", Services: []string{"ggg", "wealth"}}}}}
+	g := newGGG(dir)
+	g.apiURL = api.URL
+	h.ggg = g
+	h.storeWrite("p", "wealth-settings", map[string]any{"league": "L"})
+	if err := h.takeSnapshot(context.Background(), "p"); !errors.Is(err, errNotSignedIn) {
+		t.Fatalf("snapshot: %v, want errNotSignedIn", err)
+	}
+	if g.token() != nil {
+		t.Error("the refused token is still in use")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ggg-token.json")); !os.IsNotExist(err) {
+		t.Error("the refused token is still on disk")
 	}
 }
