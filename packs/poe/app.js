@@ -385,7 +385,21 @@ function offerLink(code) {
 }
 
 build.load(variant).then(() => {
-  character.init($('#character'), { variant, changed: () => { if (lastItem) pobVerdict(lastItem); } });
+  character.init($('#character'), {
+    variant,
+    changed: () => { if (lastItem) pobVerdict(lastItem); },
+    // A build's item (Character → Gear) into APT's price check, as if copied in the game.
+    trade: (text, label) => {
+      startApt();
+      $('#item-empty').hidden = true;
+      $('#apt').hidden = false;
+      apt.check(text, 'price-check');
+      show('item');
+      setItemNote(`${label}: Awakened PoE Trade's search`, '');
+      setTimeout(() => setItemNote(null), 2500);
+      pobVerdict(text);
+    },
+  });
   leveling.init($('#leveling'), { variant, onOpenTree: () => { show('character'); character.openTree(); } });
   character.on(() => leveling.mine(character.trees().mine));
 });

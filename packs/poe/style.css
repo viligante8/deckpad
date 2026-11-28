@@ -158,6 +158,12 @@ main { flex: 1; min-width: 0; position: relative; }
 .slot[aria-pressed=true] { border-color: var(--gold); background: var(--panel-2); }
 [data-rarity=unique] { color: var(--unique); } [data-rarity=rare] { color: var(--rare); }
 [data-rarity=magic] { color: var(--magic); } [data-rarity=normal] { color: var(--normal); }
+.tooltip-wrap { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.tooltip-wrap .tooltip { flex: 1; min-height: 0; }
+.gear-acts { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.gear-acts .muted { flex: 1; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot[data-missing=true] { border-style: dashed; border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); }
+.slot[data-missing=true] span::after { content: " · you don't have it"; color: var(--gold); }
 .tooltip { background: #0a0908; border: 1px solid var(--line-2); border-radius: 12px; padding: 10px 14px; overflow: hidden; text-align: center; }
 .tooltip hr, .pv-block hr { border: 0; border-top: 1px solid var(--line-2); margin: 5px 20px; }
 .tl { font-size: 15px; line-height: 1.32; }

@@ -255,6 +255,34 @@ end
 -- An item as the game copies it (Ctrl+C), from PoB's own lines and rolls: what Awakened PoE Trade's price
 -- check takes, so a guide's item can be searched for on the trade site with its filters.
 local RARITY_TEXT = { NORMAL = "Normal", MAGIC = "Magic", RARE = "Rare", UNIQUE = "Unique", RELIC = "Unique" }
+
+-- Prefix or suffix, from PoB's own mod data: a mod line with its numbers taken out, to the affix types
+-- of the mods that have that line. Awakened PoE Trade only reads mods with the game's advanced
+-- descriptions ({ Prefix Modifier }), so the copy carries those headers.
+local affixIndex
+local function shape(line)
+	return (tostring(line):gsub("%(%-?[%d%.]+%-%-?[%d%.]+%)", "#"):gsub("%-?[%d%.]+", "#"):gsub("%s+", " "):lower())
+end
+local function affixOf(line)
+	if not affixIndex then
+		affixIndex = {}
+		for _, mods in ipairs({ data.itemMods.Item or {}, data.masterMods or {} }) do
+			for _, mod in pairs(mods) do
+				if mod.type == "Prefix" or mod.type == "Suffix" then
+					for _, l in ipairs(mod) do
+						local k = shape(l)
+						affixIndex[k] = affixIndex[k] or { Prefix = 0, Suffix = 0 }
+						affixIndex[k][mod.type] = affixIndex[k][mod.type] + 1
+					end
+				end
+			end
+		end
+	end
+	-- (a few lines are on both kinds of mod, hybrids and special ones: the commoner kind wins)
+	local t = affixIndex[shape(line)]
+	if not t or t.Prefix == t.Suffix then return nil end
+	return t.Prefix > t.Suffix and "Prefix" or "Suffix"
+end
 local function gameText(item)
 	local out = { "Item Class: " .. tostring(item.type or "Item"), "Rarity: " .. (RARITY_TEXT[item.rarity] or "Rare") }
 	if item.title then
@@ -263,15 +291,18 @@ local function gameText(item)
 	else
 		out[#out + 1] = (item.namePrefix or "") .. (item.baseName or item.name or "") .. (item.nameSuffix or "")
 	end
-	local function section(lines, suffix, pick)
+	local function section(lines, suffix, pick, header)
 		local sec = {}
 		for _, ml in ipairs(lines or {}) do
 			if not ml.disabled then
 				local line = (ml.range or ml.corruptedRange) and itemLib.applyRange(ml.line, ml.range or main.defaultItemAffixQuality, ml.valueScalar, ml.corruptedRange) or ml.line
 				local tag = pick and pick(ml) or suffix
+				local head = header and header(ml)
+				if head then sec[#sec + 1] = "{ " .. head .. " }" end
 				for l in tostring(line):gmatch("[^\n]+") do
 					if not l:match("^%+?0%%? ") then sec[#sec + 1] = l .. (tag and (" (" .. tag .. ")") or "") end
 				end
+				if head and sec[#sec]:match("^{") then sec[#sec] = nil end
 			end
 		end
 		if #sec > 0 then
@@ -285,8 +316,13 @@ local function gameText(item)
 	end
 	section(item.enchantModLines, "enchant")
 	section(item.scourgeModLines, "scourge")
-	section(item.implicitModLines, "implicit")
-	section(item.explicitModLines, nil, function(ml) return ml.fractured and "fractured" or ml.crafted and "crafted" or nil end)
+	section(item.implicitModLines, "implicit", nil, function() return "Implicit Modifier" end)
+	local unique = item.rarity == "UNIQUE" or item.rarity == "RELIC"
+	section(item.explicitModLines, nil, function(ml) return ml.fractured and "fractured" or ml.crafted and "crafted" or nil end, function(ml)
+		if unique then return "Unique Modifier" end
+		local affix = affixOf(ml.line) or "Prefix" -- an unknown line counts as a prefix (APT only uses it for open affixes)
+		return (ml.fractured and "Fractured " or ml.crafted and "Master Crafted " or "") .. affix .. " Modifier"
+	end)
 	if item.corrupted then
 		out[#out + 1] = "--------"
 		out[#out + 1] = "Corrupted"

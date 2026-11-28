@@ -47,6 +47,7 @@ let files = null;          // PoB builds on the PC
 let folder = null;         // the picker's folder
 let logCharacter = null;   // from the game's log
 let onChange = () => {};
+let onTrade = null;        // (text, label): Awakened PoE Trade's price check for an item (the Item tab)
 const listeners = [];
 
 const MODES = { me: 'Me', guide: 'Guide', both: 'Me in guide' };
@@ -57,8 +58,9 @@ const anyBusy = () => busy[shownSlot()] ?? busy.me ?? busy.guide;
 
 // ---- start ---------------------------------------------------------------------------------------
 
-export async function init(el, { variant, changed } = {}) {
+export async function init(el, { variant, changed, trade } = {}) {
   root = el;
+  onTrade = trade ?? null;
   game = variant === 'poe2' ? 'poe2' : 'poe1';
   onChange = changed ?? onChange;
   root.innerHTML = `
@@ -437,13 +439,22 @@ function gemColor(c) {
 }
 
 const RARITY = { UNIQUE: 'unique', RARE: 'rare', MAGIC: 'magic', NORMAL: 'normal', RELIC: 'unique' };
+// Your gear, or the guide's. "Search on trade" puts the item into Awakened PoE Trade's price check (the
+// Item tab), as if you had copied it in the game: its mods become the trade filters, as on maxroll.
+// Showing the guide with your character loaded, slots where you wear something else are marked.
 function gearHTML() {
   const sel = sheet.items.find((i) => i.slot === gearSel) ?? sheet.items[0];
   gearSel = sel?.slot ?? null;
+  const guide = shownSlot() === 'guide' && sheets.me;
+  const mine = (slot) => sheets.me?.items.find((i) => i.slot === slot);
+  const differs = (i) => guide && i.rarity === 'UNIQUE' && mine(i.slot)?.name !== i.name;
   return `<div class="gear">
-    <div class="slots">${sheet.items.map((i) => `<button class="slot" data-slot="${esc(i.slot)}" aria-pressed="${i.slot === gearSel}">
+    <div class="slots">${sheet.items.map((i) => `<button class="slot" data-slot="${esc(i.slot)}" aria-pressed="${i.slot === gearSel}"${differs(i) ? ' data-missing="true"' : ''}>
       <span>${esc(i.jewel ? 'Jewel' : /Swap/.test(i.slot) ? i.slot : i.label ?? i.slot)}</span><b data-rarity="${RARITY[i.rarity] ?? 'normal'}">${esc(i.name.split(',')[0])}</b></button>`).join('')}</div>
-    <div class="tooltip" data-dense="${sel && sel.tooltip.length > 34 ? (sel.tooltip.length > 46 ? 2 : 1) : 0}">${sel ? pob.tooltipHTML(sel.tooltip) : ''}</div>
+    <div class="tooltip-wrap">
+      ${sel?.text && onTrade ? `<div class="gear-acts">${guide && mine(sel.slot) ? `<span class="muted">You wear ${esc(mine(sel.slot).name.split(',')[0])}</span>` : ''}<button class="ch-btn wide primary" data-trade="${esc(sel.slot)}">Search on trade ▸</button></div>` : ''}
+      <div class="tooltip" data-dense="${sel && sel.tooltip.length > 34 ? (sel.tooltip.length > 46 ? 2 : 1) : 0}">${sel ? pob.tooltipHTML(sel.tooltip) : ''}</div>
+    </div>
   </div>`;
 }
 
@@ -696,6 +707,9 @@ async function onBodyClick(e) {
   } else if (d.slot) {
     gearSel = d.slot;
     render();
+  } else if (d.trade) {
+    const it = shown()?.items.find((i) => i.slot === d.trade);
+    if (it?.text) onTrade?.(it.text, `${shownSlot() === 'guide' ? 'Guide' : 'Your'} ${it.label ?? it.slot}`);
   } else if (d.spec) {
     select({ spec: Number(d.spec) });
   } else if (d.skillset) {
