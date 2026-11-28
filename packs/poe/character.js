@@ -41,7 +41,7 @@ const busy = { me: null, guide: null }; // what's being done, shown in the heade
 let error = null;
 let view = 'stats';
 let gearSel = null;        // the slot whose tooltip shows
-let page = { notes: 0, skills: 0, chars: 0, files: 0 };
+let page = { notes: 0, skills: 0, chars: 0, files: 0, config: 0 };
 let chars = null;          // the account's characters
 let files = null;          // PoB builds on the PC
 let folder = null;         // the picker's folder
@@ -69,7 +69,7 @@ export async function init(el, { variant, changed } = {}) {
       <button class="ch-btn wide" id="ch-pick">Builds…</button>
     </div>
     <nav class="ch-nav" id="ch-nav">
-      ${['stats', 'skills', 'gear', 'tree', 'notes', 'sets'].map((v) => `<button data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}
+      ${['stats', 'skills', 'gear', 'tree', 'config', 'notes', 'sets'].map((v) => `<button data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}
     </nav>
     <div class="ch-body" id="ch-body"></div>
     <div class="ch-treebox" id="ch-treebox" hidden></div>`;
@@ -96,13 +96,15 @@ export async function init(el, { variant, changed } = {}) {
   render();
   // Each worker has its last build back (it reloads it after a restart): show them right away.
   const [me, guide] = await Promise.allSettled([pob.call('sheet', {}, game, 'me'), pob.call('sheet', {}, game, 'guide')]);
-  if (guide.status === 'fulfilled' && build.get() && guide.value.name === build.shortTitle(build.get())) setSheet('guide', guide.value, 0);
+  // (A restarted worker has the build back but not your configuration changes: those go back too.)
+  if (guide.status === 'fulfilled' && build.get() && guide.value.name === build.shortTitle(build.get())) { setSheet('guide', guide.value, 0); applyOverrides('guide'); }
   else if (build.get()) loadGuide();
   if (canMe()) {
     // An older hub kept one worker: its build may be the guide, not you (meAt says when you were loaded).
     if (me.status === 'fulfilled' && src.meAt && me.value.name !== build.shortTitle(build.get() ?? {})) {
       setSheet('me', me.value, src.meAt);
       if (Date.now() - src.meAt > REFRESH_AFTER) loadMe(false);
+      else applyOverrides('me');
     } else loadMe(false);
   }
   if (!src.mode) { view = 'pick'; render(); loadPicker(); }
@@ -111,6 +113,7 @@ export async function init(el, { variant, changed } = {}) {
 function showView(v) {
   view = v;
   render();
+  if (v === 'config') loadConfig();
 }
 
 export function hasSheet() { return !!(sheets.me ?? sheets.guide); }
@@ -223,6 +226,8 @@ async function loadGuide() {
   render();
   try {
     setSheet('guide', await pob.call('load', { ...(await build.source(b)), name: build.shortTitle(b) }, game, 'guide'));
+    await applyOverrides('guide');
+    configStale('guide');
   } catch (e) {
     error = e.message;
   } finally {
@@ -257,6 +262,8 @@ async function loadMe(manual) {
       fullAt = Date.now();
     }
     src.meAt = Date.now();
+    await applyOverrides('me');
+    configStale('me');
     await save();
   } catch (e) {
     error = e.message;
@@ -390,7 +397,7 @@ function render() {
     body.innerHTML = `<div class="item-empty"><b>${working ? esc(working) : 'No build yet'}</b><span>${error ? esc(error) : 'Pick your character or a Path of Building build with Builds…'}</span></div>`;
     return;
   }
-  body.innerHTML = ({ stats: statsHTML, skills: skillsHTML, gear: gearHTML, tree: treeHTML, notes: notesHTML, sets: setsHTML })[view]();
+  body.innerHTML = ({ stats: statsHTML, skills: skillsHTML, gear: gearHTML, tree: treeHTML, config: configHTML, notes: notesHTML, sets: setsHTML })[view]();
 }
 
 function ago(t) {
@@ -452,6 +459,124 @@ function treeHTML() {
     <div class="tr-sec"><h3>Notables</h3><div class="chips">${chips(t.notables)}</div></div>
     ${t.masteries.length ? `<div class="tr-sec"><h3>Masteries</h3><div class="mast">${t.masteries.map((m) => `<div><b>${esc(m.name)}</b> ${esc(m.effect)}</div>`).join('')}</div></div>` : ''}
   </div>`;
+}
+
+// ---- config: PoB's Configuration tab (enemy, charges, buffs) ----------------------------------------------
+
+let config = { slot: null, sections: null, section: 0, picking: null };
+const CONFIG_PAGE = 21;
+
+// Your changes to the configuration, per worker and per build (or character), put back after every load:
+// a fresh import or a restarted hub would otherwise start from PoB's defaults again.
+const overrideKey = (slot) => (slot === 'guide' ? `guide:${build.shortTitle(build.get() ?? {})}` : `${src.meKind}:${src.character ?? src.meFile?.path ?? ''}:${src.meKind === 'both' ? build.shortTitle(build.get() ?? {}) : ''}`);
+
+async function applyOverrides(slot) {
+  const o = src.overrides?.[slot];
+  if (!o || o.key !== overrideKey(slot) || !Object.keys(o.set).length) return;
+  try {
+    const r = await pob.call('config', { set: o.set }, game, slot);
+    setSheet(slot, r.sheet, sheetAt[slot]);
+  } catch (e) {
+    console.error('putting the configuration back', e);
+  }
+}
+
+function remember(slot, change) {
+  src.overrides ??= {};
+  const key = overrideKey(slot);
+  if (src.overrides[slot]?.key !== key) src.overrides[slot] = { key, set: {} };
+  src.overrides[slot].set[change.var] = change.value;
+  save();
+}
+
+// A build loaded again has PoB's configuration of that build: read it again if it's on screen.
+function configStale(slot) {
+  if (config.slot !== slot) return;
+  config.sections = null;
+  if (view === 'config' && shownSlot() === slot) setTimeout(() => loadConfig(), 0);
+}
+
+async function loadConfig(change) {
+  const slot = shownSlot();
+  if (!shown()) return;
+  if (!change && config.slot === slot && config.sections) return;
+  busy[slot] = change ? 'Calculating…' : 'Reading the configuration…';
+  render();
+  try {
+    const r = await pob.call('config', change ?? {}, game, slot);
+    config = { ...config, slot, sections: r.sections };
+    if (change) { setSheet(slot, r.sheet, sheetAt[slot]); remember(slot, change); }
+  } catch (e) {
+    error = e.message;
+  } finally {
+    busy[slot] = null;
+    render();
+  }
+}
+
+// A few of PoB's sidebar numbers, so a change shows what it did.
+function keyStats() {
+  const want = [/^(Combined DPS|Full DPS|Total DPS|Hit DPS|Average Damage)/, /^Life:/, /^Energy Shield:/, /^Effective Hit Pool/];
+  const out = [];
+  for (const re of want) {
+    const row = sheet.stats.find((r) => r[1] !== undefined && re.test(pob.plain(r[0] ?? '')));
+    if (row && !out.includes(row)) out.push(row);
+  }
+  return out.map(([l, r]) => `<span><small>${esc(pob.plain(l).replace(/:$/, ''))}</small><b>${pob.colorize(r)}</b></span>`).join('');
+}
+
+function configHTML() {
+  if (config.slot !== shownSlot() || !config.sections) return `<div class="item-empty"><b>Configuration</b><span>${esc(anyBusy() ?? 'Loading…')}</span></div>`;
+  const secs = config.sections;
+  config.section = Math.min(config.section, secs.length - 1);
+  const sec = secs[config.section];
+  const pages = Math.max(1, Math.ceil(sec.options.length / CONFIG_PAGE));
+  page.config = Math.min(page.config, pages - 1);
+  const opts = sec.options.slice(page.config * CONFIG_PAGE, (page.config + 1) * CONFIG_PAGE);
+  const changed = (o) => o.value !== undefined && o.value !== null && o.value !== o.default && !(o.value === false && !o.default);
+  const fmt = (o) => {
+    if (o.type === 'list') return o.list.find((x) => x.val === o.value)?.label ?? o.list.find((x) => x.val === o.default)?.label ?? '–';
+    return o.value ?? (o.placeholder ? `${o.placeholder} (default)` : '–');
+  };
+  const cell = (o) => {
+    const i = sec.options.indexOf(o);
+    if (o.type === 'check') return `<button class="cf-opt check" data-cfi="${i}" aria-pressed="${!!o.value}"><span>${esc(o.label)}</span><b>${o.value ? 'Yes' : 'No'}</b></button>`;
+    if (o.type === 'list') return `<button class="cf-opt" data-cfi="${i}" data-changed="${changed(o)}"><span>${esc(o.label)}</span><b>${esc(fmt(o))} ▾</b></button>`;
+    return `<div class="cf-opt num" data-changed="${changed(o)}"><span>${esc(o.label)}</span>
+      <div class="cf-num"><button data-cfi="${i}" data-step="-1">−</button><button class="v" data-cfi="${i}" data-type-in="1">${esc(fmt(o))}</button><button data-cfi="${i}" data-step="1">+</button></div></div>`;
+  };
+  const pick = config.picking !== null ? sec.options[config.picking] : null;
+  return `<div class="cf">
+    <div class="cf-top"><div class="cf-secs">${secs.map((x, i) => `<button data-cfsec="${i}" aria-pressed="${i === config.section}">${esc(x.name)}</button>`).join('')}</div>
+      <div class="cf-stats">${keyStats()}</div></div>
+    <div class="cf-grid">${opts.map(cell).join('')}</div>
+    ${pager('config', pages)}
+    ${pick ? `<div class="cf-pick" data-cfclose="1"><div class="cf-pick-box"><h3>${esc(pick.label)}</h3><div class="cf-pick-list">${pick.list.map((x) =>
+      `<button data-cfi="${config.picking}" data-val="${esc(JSON.stringify(x.val))}" aria-pressed="${(pick.value ?? pick.default) === x.val}">${esc(x.label)}</button>`).join('')}</div></div></div>` : ''}
+  </div>`;
+}
+
+async function onConfigTap(d) {
+  const sec = config.sections?.[config.section];
+  if (d.cfsec !== undefined) { config.section = Number(d.cfsec); page.config = 0; config.picking = null; render(); return; }
+  if (d.cfclose) { config.picking = null; render(); return; }
+  const o = sec?.options[Number(d.cfi)];
+  if (!o) return;
+  if (o.type === 'check') return loadConfig({ var: o.var, value: !o.value });
+  if (o.type === 'list') {
+    if (d.val === undefined) { config.picking = Number(d.cfi); render(); return; }
+    config.picking = null;
+    return loadConfig({ var: o.var, value: JSON.parse(d.val) });
+  }
+  const cur = Number(o.value ?? o.placeholder ?? 0) || 0;
+  if (d.step) return loadConfig({ var: o.var, value: Math.max(o.type === 'integer' ? -Infinity : 0, cur + Number(d.step)) });
+  if (d.typeIn) {
+    const t = await keyboard({ title: o.label, value: o.value === undefined || o.value === null ? '' : String(o.value) });
+    if (t === null) return;
+    const v = t.trim() === '' ? null : Number(t.replace(',', '.'));
+    if (v !== null && !Number.isFinite(v)) { error = `${t} isn't a number`; render(); return; }
+    return loadConfig({ var: o.var, value: v });
+  }
 }
 
 const NOTE_LINES = 22;
@@ -550,9 +675,10 @@ function pickerHTML() {
 // ---- taps ------------------------------------------------------------------------------------------
 
 async function onBodyClick(e) {
-  const b = e.target.closest('button');
+  const b = e.target.closest('button') ?? e.target.closest('[data-cfclose]');
   if (!b || !root.contains(b)) return;
   const d = b.dataset;
+  if (view === 'config' && (d.cfi !== undefined || d.cfsec !== undefined || d.cfclose)) { onConfigTap(d); return; }
   if (d.mode) {
     if (d.mode === src.mode) return;
     src.mode = d.mode;
@@ -561,6 +687,7 @@ async function onBodyClick(e) {
     else if (src.meKind !== d.mode || !sheets.me) { src.meKind = d.mode; loadMe(false); }
     save();
     render();
+    if (view === 'config') loadConfig();
   } else if (d.page) {
     page[d.page] = Math.max(0, page[d.page] + Number(d.d));
     render();

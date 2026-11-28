@@ -562,6 +562,75 @@ function handlers.refresh(req)
 	return s
 end
 
+-- PoB's Configuration tab: the options it shows for this build (its own visibility rules: a skill's,
+-- a condition's), by section, with their values; {var, value} sets one first and recalculates.
+local CONFIG_TYPES = { check = true, count = true, integer = true, countAllowZero = true, float = true, list = true }
+function handlers.config(req)
+	local b = build()
+	local tab = b.configTab
+	local set = tab.configSets[tab.activeConfigSetId]
+	local varList = require("Modules.ConfigOptions")
+	-- {var, value} or {set = {var = value, ...}} (changes kept by the Deck, put back after a load).
+	local changes = req.set or {}
+	if req.var then changes[req.var] = req.value == nil and json.null or req.value end
+	local any = false
+	for var, value in pairs(changes) do
+		if value == json.null then value = nil end
+		local data
+		for _, v in ipairs(varList) do if v.var == var then data = v end end
+		if data and CONFIG_TYPES[data.type] then
+			any = true
+			local control = tab.varControls[var]
+			if data.type == "check" then
+				value = value and true or false
+				if control then control.state = value end
+			elseif data.type == "list" then
+				for i, item in ipairs(data.list) do
+					if item.val == value then if control then control.selIndex = i end end
+				end
+			else
+				value = tonumber(value)
+				if control and control.SetText then control:SetText(value and tostring(value) or "") end
+			end
+			set.input[var] = value
+		elseif req.var then
+			fail("no such option " .. tostring(var))
+		end
+	end
+	if any then
+		tab:BuildModList()
+		b.buildFlag = true
+		frame()
+	end
+	local sections, cur = {}, nil
+	for _, v in ipairs(varList) do
+		if v.section then
+			cur = { name = v.section, options = {} }
+			sections[#sections + 1] = cur
+		elseif cur and v.var and CONFIG_TYPES[v.type] then
+			local control = tab.varControls[v.var]
+			local okShown, shown = pcall(function()
+				if not control then return false end
+				if type(control.shown) == "function" then return control.shown() end
+				return control.shown ~= false
+			end)
+			if okShown and shown then
+				local opt = { var = v.var, type = v.type, label = StripEscapes(tostring(v.label or v.var)):gsub(":$", ""),
+					value = set.input[v.var], default = tab:GetDefaultState(v.var, type(set.input[v.var])),
+					placeholder = set.placeholder[v.var] }
+				if v.type == "list" then
+					opt.list = {}
+					for _, item in ipairs(v.list) do opt.list[#opt.list + 1] = { val = item.val, label = StripEscapes(tostring(item.label)) } end
+				end
+				cur.options[#cur.options + 1] = opt
+			end
+		end
+	end
+	local out = {}
+	for _, sec in ipairs(sections) do if #sec.options > 0 then out[#out + 1] = sec end end
+	return { sections = out, sheet = sheet() }
+end
+
 -- A build's XML from a code or a link (PoB's own link download), without loading it.
 function handlers.decode(req)
 	local xml = decodeBuild(req)

@@ -38,7 +38,7 @@ var pobWorker []byte
 
 var hubServices = []string{"pob", "ggg", "wealth"}
 
-var pobCommands = []string{"import", "load", "select", "sheet", "compare", "decode", "refresh"}
+var pobCommands = []string{"import", "load", "select", "sheet", "compare", "decode", "refresh", "config"}
 
 const pobReply = "\x1e"
 
