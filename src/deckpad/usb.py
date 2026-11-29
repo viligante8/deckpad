@@ -38,6 +38,14 @@ NET_IFNAME_PATTERN = "deckpad%d"  # the kernel picks the number: deckpad0
 NET_DEV_ADDR = "02:de:c4:00:00:01"   # the Deck's end
 NET_HOST_ADDR = "02:de:c4:00:00:02"  # the Mac's end
 
+# Windows binds its inbox NCM driver (UsbNcm) only to a function that says so in a Microsoft OS
+# descriptor: compatible ID "WINNCM". macOS and Linux ignore it. Windows asks for the OS descriptor
+# once per VID/PID/bcdDevice and remembers the answer (HKLM\SYSTEM\CurrentControlSet\Control\usbflags),
+# so a PC that saw DeckPad before this needs that key deleted (docs/DEVELOPMENT.md, gotchas).
+OS_DESC_VENDOR_CODE = "0xbc"
+OS_DESC_SIGN = "MSFT100"
+NET_COMPAT_ID = "WINNCM"
+
 
 def _mode_file() -> Path:
     return DEBUGFS / "usb" / UDC / "mode"
@@ -79,6 +87,9 @@ def _remove_gadget() -> None:
         _write(g / "UDC", "")
     except OSError:
         pass
+    os_link = g / "os_desc/c.1"
+    if os_link.is_symlink():
+        os_link.unlink()
     for link in (g / "configs/c.1").iterdir():
         if link.is_symlink():
             link.unlink()
@@ -103,9 +114,39 @@ def _has_net() -> bool:
     return (GADGET / "configs/c.1" / NET_FUNCTION).exists()
 
 
+def _net_os_desc_dir() -> Path:
+    return GADGET / "functions" / NET_FUNCTION / "os_desc/interface.ncm"
+
+
+def _os_desc_current() -> bool:
+    """With the network function: Windows' WINNCM descriptor is in place (or this kernel can't make one)."""
+    if not (GADGET / "os_desc").exists() or not _net_os_desc_dir().exists():
+        return True  # nothing to compare: a kernel without MS OS descriptors for NCM
+    try:
+        return ((GADGET / "os_desc/c.1").is_symlink()
+                and (GADGET / "os_desc/use").read_text().strip() == "1"
+                and (_net_os_desc_dir() / "compatible_id").read_text().strip() == NET_COMPAT_ID)
+    except OSError:
+        return False
+
+
 def gadget_is_current(net: bool = True) -> bool:
     """True if the existing gadget has this version's report descriptor and the wanted functions."""
-    return _descriptor_current() and _has_net() == net
+    return _descriptor_current() and _has_net() == net and (not net or _os_desc_current())
+
+
+def _add_os_desc(g: Path) -> bool:
+    """Windows' "WINNCM" Microsoft OS descriptor for the network function (False if the kernel has none)."""
+    compat = _net_os_desc_dir()
+    if not (g / "os_desc").exists() or not compat.exists():
+        log.warning("no Microsoft OS descriptors in this kernel: Windows may not bind the network adapter")
+        return False
+    _write(g / "os_desc/use", "1")
+    _write(g / "os_desc/b_vendor_code", OS_DESC_VENDOR_CODE)
+    _write(g / "os_desc/qw_sign", OS_DESC_SIGN)
+    _write(compat / "compatible_id", NET_COMPAT_ID)
+    (g / "os_desc/c.1").symlink_to(g / "configs/c.1")
+    return True
 
 
 def gadget_up(net: bool = True) -> str:
@@ -165,6 +206,8 @@ def gadget_up(net: bool = True) -> str:
     _write(kf / "report_length", str(keyboard.REPORT_LENGTH))
     _write(kf / "report_desc", keyboard.DESCRIPTOR)
     (g / "configs/c.1" / KBD_FUNCTION).symlink_to(kf)
+    if net:
+        _add_os_desc(g)
     _write(g / "UDC", UDC)
     return "gadget up" + (" (gamepad + network + keyboard)" if net else " (gamepad + keyboard)")
 
@@ -219,6 +262,7 @@ def gadget_status() -> dict:
         "gadget": GADGET.exists() and bool(read(GADGET / "UDC")),
         "descriptor_current": _descriptor_current(),
         "network": _has_net(),
+        "windows_ncm": _has_net() and _os_desc_current() and (GADGET / "os_desc/c.1").is_symlink(),
         "hid_device": os.path.exists(HID_DEVICE),
         "keyboard": keyboard_device(),
     }
